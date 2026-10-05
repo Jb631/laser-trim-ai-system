@@ -247,19 +247,25 @@ def render_unit_charts(db, out: Path, manifest: list) -> None:
 
     # ---- 5. Unit modal chart + print export ----
     from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
-        load_unit_track, compute_fail_points)
+        load_unit_track, compute_fail_points, unit_document_meta, _day_or_none)
     from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
 
-    def unit_meta(aid):
+    def unit_row(aid):
+        """The unit as its row in the Units tab hands it to the chart window: its serial, and
+        its file's date AS STORED. What is printed about it is the app's to say -- the window's
+        day (_day_or_none), the saved document's words (unit_document_meta) -- so a render here
+        shows what the app shows. Until 2026-10-04 this cut an ISO day from the timestamp and
+        printed that: "Trim Date: 2026-03-01" on charts the app prints as "1 Mar 2026"."""
         with db.session() as s:
             r = s.query(DBAR.serial, DBAR.file_date).filter(DBAR.id == aid).first()
-        return str(r[0]), str(r[1]).split(" ")[0]
+        return {"analysis_id": aid, "serial": str(r[0]), "file_date": r[1]}
 
     fail_heavy_aid, multitrack_aid = resolve_unit_fixtures(db)
     for aid, note in [(fail_heavy_aid, "fail-heavy unit (most fail points in this DB)"),
                       (multitrack_aid, "multi-track unit (track selector target)")]:
         data = load_unit_track(db, aid)
-        serial, fdate = unit_meta(aid)
+        unit = unit_row(aid)
+        serial = unit["serial"]
         _k = data.get("optimal_slope") or 0.0
         _theory = data.get("theory_data")
         fp = compute_fail_points(data["error_data"], data["upper_limits"], data["lower_limits"],
@@ -275,15 +281,12 @@ def render_unit_charts(db, out: Path, manifest: list) -> None:
             offset=data.get("optimal_offset") or 0.0,
             k=_k, theory_data=_theory,
             trim_improvement_percent=data.get("trim_improvement_percent"),
-            trim_date=fdate, fail_points=fp,
+            trim_date=_day_or_none(unit["file_date"]), fail_points=fp,
             title=f"Unit {serial}", serial_number=serial)
         _save(cw, out / f"unit_screen_{aid}.png", manifest,
               f"Unit modal screen chart aid={aid} fails={len(fp)} — {note}")
 
-        meta = {"model": data.get("model"), "serial": serial,
-                "system": data.get("system"), "trim_date": fdate,
-                "track_id": data.get("track_id"), "n_tracks": data.get("n_tracks", 1)}
-        fig = build_unit_export_figure(meta, data, fp)
+        fig = build_unit_export_figure(unit_document_meta(unit, data), data, fp)
         fig.savefig(out / f"unit_export_{aid}.png", facecolor="white", bbox_inches="tight")
         manifest.append(f"unit_export_{aid}.png | print export aid={aid} — {note}")
         print("saved", f"unit_export_{aid}.png")
@@ -297,7 +300,8 @@ def render_unit_charts(db, out: Path, manifest: list) -> None:
               "final test with a stored sweep")
     else:
         data = load_unit_track(db, ov_aid)
-        serial, fdate = unit_meta(ov_aid)
+        unit = unit_row(ov_aid)
+        serial = unit["serial"]
         ov = load_ft_overlay(db, ov_aid, trim_track_id=data.get("track_id"),
                              trim_positions=data.get("position_data"))
         if not ov.get("available"):
@@ -315,16 +319,13 @@ def render_unit_charts(db, out: Path, manifest: list) -> None:
                 lower_limits=data["lower_limits"] or None,
                 offset=data.get("optimal_offset") or 0.0,
                 k=_k, theory_data=data.get("theory_data"),
-                trim_date=fdate, fail_points=fp, ft_overlay=ov,
+                trim_date=_day_or_none(unit["file_date"]), fail_points=fp, ft_overlay=ov,
                 title=f"Unit {serial} + final test", serial_number=serial)
             _save(cw, out / f"unit_ft_overlay_screen_{ov_aid}.png", manifest,
                   f"Unit + FT overlay aid={ov_aid} — {ov['label']}; FT trace "
                   "must carry its OWN band and correction")
-            meta = {"model": data.get("model"), "serial": serial,
-                    "system": data.get("system"), "trim_date": fdate,
-                    "track_id": data.get("track_id"),
-                    "n_tracks": data.get("n_tracks", 1)}
-            fig = build_unit_export_figure(meta, data, fp, ft_overlay=ov)
+            fig = build_unit_export_figure(unit_document_meta(unit, data), data, fp,
+                                           ft_overlay=ov)
             fig.savefig(out / f"unit_ft_overlay_export_{ov_aid}.png",
                         facecolor="white", bbox_inches="tight")
             manifest.append(f"unit_ft_overlay_export_{ov_aid}.png | print export "

@@ -364,6 +364,95 @@ def test_a_linked_final_test_with_no_date_on_record_says_so(tmp_path):
     assert "Final test: no date (match 0.93)" in words, words
 
 
+# scripts/chart_qa_render_all.py draws a unit's chart and its saved document for the QA sweep, and
+# wrote the unit's day itself -- an ISO day cut from the stored timestamp -- so its render said
+# "Trim Date: 2026-03-01" on a chart the app prints as "1 Mar 2026": not what the app shows. It
+# takes a unit's printed words from where the app takes them now. Run in ANOTHER process: as it
+# loads, the script puts stand-ins for tkinter and customtkinter into sys.modules, which would
+# poison every other test in this one (tests/test_chart_tokens.py reads it as text for the same
+# reason). No window: with the stand-ins in place, Tk is never loaded.
+
+_QA_RENDER_A_UNIT = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import chart_qa_render_all as harness                   # first: it installs the stand-ins
+from matplotlib.figure import Figure
+from laser_trim_analyzer.database.manager import DatabaseManager
+
+said, save = {}, Figure.savefig
+
+def save_and_note_the_words(fig, path, *args, **kwargs):
+    save(fig, path, *args, **kwargs)
+    legends = [t.get_text() for ax in fig.axes if ax.get_legend()
+               for t in ax.get_legend().get_texts()]
+    said[Path(path).name] = legends + [t.get_text() for ax in fig.axes for t in ax.texts]
+
+Figure.savefig = save_and_note_the_words
+harness.render_unit_charts(DatabaseManager(Path(sys.argv[2])), Path(sys.argv[3]), [])
+print("SAID " + json.dumps(said))
+"""
+
+
+def _printed(fig):
+    """Every word a figure shows off its axes: its legends, then its text."""
+    legends = [t.get_text() for ax in fig.axes if ax.get_legend()
+               for t in ax.get_legend().get_texts()]
+    return legends + [t.get_text() for ax in fig.axes for t in ax.texts]
+
+
+def test_the_qa_render_of_a_unit_says_what_the_app_says(tmp_path):
+    import json
+    import subprocess
+    import sys
+    from laser_trim_analyzer.database.models import StatusType, TrackResult
+    from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
+    from laser_trim_analyzer.gui.v6.widgets import unit_chart_modal as ucm
+    from laser_trim_analyzer.core.ft_overlay import load_ft_overlay
+    repo = pathlib.Path(__file__).resolve().parents[1]
+    db, unit_id = _linked_final_tests(tmp_path)
+    # The harness looks for a unit with fail points and for one with two tracks: a second track,
+    # two points out of its limits, makes this unit both.
+    with db.session() as s:
+        s.add(TrackResult(analysis_id=unit_id, track_id="Track B", status=StatusType.FAIL,
+                          position_data=_TRAVEL, error_data=[0.001] * 6 + [0.04, 0.05],
+                          upper_limits=[0.025] * 8, lower_limits=[-0.025] * 8,
+                          optimal_offset=0.0, optimal_slope=0.0, linearity_pass=False,
+                          linearity_fail_points=2))
+        s.commit()
+    # The two documents the APP saves for this unit from its row in the Units tab: plain, and
+    # with the final-test overlay switched on.
+    row = {"analysis_id": unit_id, "serial": "S1", "file_date": datetime(2026, 3, 1, 9, 30)}
+    data = ucm.load_unit_track(db, unit_id)
+    meta, fails = ucm.unit_document_meta(row, data), ucm.document_fail_points(data)
+    overlay = load_ft_overlay(db, unit_id, trim_track_id=data["track_id"],
+                              trim_positions=data["position_data"])
+    app_says = {"unit_export": _printed(build_unit_export_figure(meta, data, fails)),
+                "unit_ft_overlay_export": _printed(build_unit_export_figure(
+                    meta, data, fails, ft_overlay=overlay))}
+    db.close()
+
+    (tmp_path / "out").mkdir()
+    run = subprocess.run([sys.executable, "-c", _QA_RENDER_A_UNIT, str(repo / "scripts"),
+                          str(tmp_path / "overlay.db"), str(tmp_path / "out")],
+                         capture_output=True, text=True, cwd=repo, timeout=180)
+    assert run.returncode == 0, run.stderr[-3000:]
+    said = json.loads(run.stdout.rsplit("SAID ", 1)[1])
+    assert sorted(said) == [f"unit_export_{unit_id}.png", f"unit_ft_overlay_export_{unit_id}.png",
+                            f"unit_ft_overlay_screen_{unit_id}.png", f"unit_screen_{unit_id}.png"]
+    for name, words in said.items():
+        day = "Trim Date: 1 Mar 2026" if "export" in name else "SN: S1\nTrim Date: 1 Mar 2026"
+        assert day in words, (name, words)
+        assert not _OLD_DATE.search(" | ".join(words)), (name, words)
+
+    # And each document it renders is the one the app saves, word for word (but for the minute
+    # it was exported).
+    def but_the_footer(words):
+        return [w for w in words if not w.startswith("Exported ")]
+    for name, words in app_says.items():
+        assert but_the_footer(said[f"{name}_{unit_id}.png"]) == but_the_footer(words), name
+
+
 # The Model page's PDF of many graded each unit on its stored offset alone. On a unit the analyzer
 # rotated (a stored slope on theory) its X markers and its PASS/FAIL stamp could contradict the
 # same unit saved from its chart window -- 8415-1 SN 26's phantom fails again. ONE function grades
