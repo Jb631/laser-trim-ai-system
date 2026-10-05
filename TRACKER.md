@@ -1042,6 +1042,12 @@ the pages but removed nothing; this one removes.
       - **Assets.** The 22 icons are images made once from the Tabler set (MIT). Marcellus is
         bundled (OFL). On the Mac the bundled fonts now load: before the window is created,
         because Mac Tk reads its font list only once.
+      - **A date leftover on the unit chart, found in the QA renders the same evening.** With
+        "Final test overlay" switched on, a unit chart still wrote the final test's day the old
+        way ("2026-04-07"): in the legend, on the saved document's "Final test:" line, and in
+        the line that says why an overlay cannot be drawn. That day is now written once, the
+        app's way ("7 Apr 2026"), and all three read it, so the screen and the saved document
+        cannot differ.
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30
 
@@ -1178,7 +1184,8 @@ lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6
 and the finish pass (J8): the Overview as a list with its detail, the list's rows as James
 picked them (C), a status bar, icons, Marcellus, one date format. A review's seven findings
 fixed, and the PDF of many charts now grades a rotated unit as the analyzer did. Test windows
-taking the Mac's focus has its rule (H7).
+taking the Mac's focus has its rule (H7). Last, a date leftover: the final test's day on a unit
+chart's overlay.
 
 **2026-10-02:** drift you can trust (J1) — dirty readings, small runs, old evidence and
 improvements no longer raise alarms; 49 → 7 flagged on the home copy. The 7953 names merged (J5)

@@ -29,8 +29,8 @@ You said TMOG "feels more like a finished peice of software", picked B, and Marc
 3. **A status bar on every page**: database OK, models, newest file, drift watch current (or
    updating), files skipped, and the progress of any run while it runs.
 4. **The finish pass** fixes the rough edges seen in the 2026-10-04 screenshots:
-   - one date format ("29 Sep 2026") everywhere, including the backlog's upload date and a saved
-     unit chart;
+   - one date format ("29 Sep 2026") everywhere, including the backlog's upload date, a saved
+     unit chart, and the final test's day on a unit chart with "Final test overlay" switched on;
    - numbers shown together share one precision;
    - buttons look like buttons, and dropdowns match the theme;
    - the Model page's name is in the title font; its tabs are left-aligned and clearer, with one

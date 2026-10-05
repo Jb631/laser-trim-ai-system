@@ -29,6 +29,7 @@ the frozen fallback UI, and this work does not touch it.
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from laser_trim_analyzer.core.analyzer import corrected_errors
+from laser_trim_analyzer.core.model_stats import day_text
 
 # The confidence floor for treating a trim record and a final-test record as
 # the same unit. Matches the app-wide default (manager.py `min_confidence`).
@@ -183,8 +184,8 @@ def resolve_linked_ft(db, analysis_id: int,
     """Which final-test record (if any) belongs to this trim analysis.
 
     Returns {"available": True, "ft_id", "n_links", "confidence", "date",
-    "filename", "result"} for the NEWEST qualifying link, or an unavailable
-    payload naming the reason in plain words.
+    "day", "filename", "result"} for the NEWEST qualifying link, or an
+    unavailable payload naming the reason in plain words.
     """
     from laser_trim_analyzer.database.models import FinalTestResult as DBFT
 
@@ -219,6 +220,11 @@ def resolve_linked_ft(db, analysis_id: int,
         "filename": newest[1],
         "confidence": newest[2],
         "date": str(when).split(" ")[0] if when else "",
+        # The same day as the app PRINTS one ("3 Apr 2026"; "" when the record has none),
+        # written here once. Every line that shows this test's day reads it -- the legend's
+        # label, the reasons an overlay cannot be drawn, the saved document's own line -- so
+        # the screen and the paper cannot say it two ways. `date` stays ISO, for code.
+        "day": day_text(when) if when else "",
         "n_links": len(good),
         "result": getattr(status, "name", str(status) if status else ""),
         # The SHEET's own PASSED/FAILED, for reference beside the app's grade.
@@ -276,12 +282,12 @@ def load_ft_overlay(db, analysis_id: int, trim_track_id=None,
     track = pair_ft_track(trim_track_id, tracks)
     if track is None or not track["position_data"] or not track["error_data"]:
         return _unavailable(
-            f"The linked final test ({link['date'] or 'no date'}) stored no "
+            f"The linked final test ({link['day'] or 'no date'}) stored no "
             "point-by-point sweep — only its pass/fail result.")
 
     if not is_sweep_axis(track["position_data"]):
         return _unavailable(
-            f"The linked final test ({link['date'] or 'no date'}) stored no "
+            f"The linked final test ({link['day'] or 'no date'}) stored no "
             "usable position column — its values do not sweep, so there is no "
             "honest way to place the trace against the trim travel.")
 
@@ -292,7 +298,7 @@ def load_ft_overlay(db, analysis_id: int, trim_track_id=None,
     if positions is None:            # no trim sweep to place it against: drawn as measured
         positions, how = [_position(p) for p in track["position_data"]], AS_MEASURED
 
-    label = f"Final test {link['date']}".strip()
+    label = f"Final test {link['day']}".strip()
     if link["n_links"] > 1:
         label += f" (newest of {link['n_links']})"
     if how == RESCALED:

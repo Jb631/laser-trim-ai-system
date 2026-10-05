@@ -245,6 +245,125 @@ def test_a_saved_documents_footer_says_its_day_as_the_page_does():
     assert re.fullmatch(r"Exported \d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}", footer), footer
 
 
+# The final-test overlay on a unit chart kept the old way after the rest had moved (seen in the QA
+# renders, 2026-10-04): its legend said "Final test 2026-04-03 (newest of 3) — corrected" and the
+# saved document's Unit Information "Final test: 2026-04-03 (match 0.93)", under a trim date of
+# "1 Mar 2026". core/ft_overlay now writes that day ONCE, the app's way, and every line that prints
+# it reads that one string: the legend on screen and on paper, the document's line, and the reason
+# an overlay cannot be drawn. The key code reads (`date`, the ISO day) is as it was. Every value
+# here is INVENTED.
+
+_TRAVEL = [float(i) for i in range(8)]
+
+
+def _linked_final_tests(tmp_path, tested=(datetime(2026, 4, 1, 14, 5), datetime(2026, 4, 2, 14, 5),
+                                          datetime(2026, 4, 3, 14, 5)), ft_positions=_TRAVEL):
+    """A database holding one unit trimmed on 1 Mar 2026 and one final test linked to it for each
+    moment in `tested` (None: a record with no date at all). `ft_positions` None stores a final
+    test with no sweep. Returns (the database, the unit's analysis id)."""
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    from laser_trim_analyzer.database.models import (
+        AnalysisResult, FinalTestResult, FinalTestTrack, StatusType, SystemType, TrackResult)
+    db = DatabaseManager(tmp_path / "overlay.db")
+    trimmed = datetime(2026, 3, 1, 9, 30)
+    flat = None if ft_positions is None else len(ft_positions)
+    with db.session() as s:
+        unit = AnalysisResult(filename="inv.xls", file_path="/inv/inv.xls",
+                              file_hash="inv".ljust(64, "0"), model="INV-1", serial="S1",
+                              system=SystemType.B, file_date=trimmed, timestamp=trimmed,
+                              overall_status=StatusType.PASS, has_multi_tracks=False,
+                              processing_time=0.1)
+        s.add(unit)
+        s.flush()
+        s.add(TrackResult(analysis_id=unit.id, track_id="Track A", status=StatusType.PASS,
+                          position_data=_TRAVEL, error_data=[0.001] * 8,
+                          upper_limits=[0.025] * 8, lower_limits=[-0.025] * 8,
+                          optimal_offset=0.0, optimal_slope=0.0, linearity_pass=True,
+                          linearity_fail_points=0))
+        for n, when in enumerate(tested):
+            ft = FinalTestResult(filename=f"inv_ft{n}.xls", model="INV-1", serial="S1",
+                                 test_date=when, file_date=when, timestamp=datetime(2026, 4, 9),
+                                 overall_status=StatusType.PASS, linked_trim_id=unit.id,
+                                 match_confidence=0.93)
+            s.add(ft)
+            s.flush()
+            s.add(FinalTestTrack(
+                final_test_id=ft.id, track_id="default", status=StatusType.PASS,
+                position_data=ft_positions, error_data=flat and [0.010] * flat,
+                upper_limits=flat and [0.025] * flat, lower_limits=flat and [-0.025] * flat,
+                optimal_offset=0.0, optimal_slope=0.0, linearity_pass=True))
+        s.commit()
+        return db, unit.id
+
+
+def test_the_final_test_overlay_on_a_unit_chart_says_its_day_the_apps_way(tmp_path):
+    """On screen. The chart draws the overlay with export.unit_chart.draw_ft_overlay, and the line
+    under the chart in its window prints the overlay's own label."""
+    from matplotlib.figure import Figure
+    from laser_trim_analyzer.core.ft_overlay import load_ft_overlay
+    from laser_trim_analyzer.export.unit_chart import draw_ft_overlay
+    db, unit_id = _linked_final_tests(tmp_path)
+    overlay = load_ft_overlay(db, unit_id)
+    assert overlay["label"] == "Final test 3 Apr 2026 (newest of 3)"
+    ax = Figure().add_subplot()
+    draw_ft_overlay(ax, overlay)
+    legend = ax.get_legend_handles_labels()[1]
+    assert "Final test 3 Apr 2026 (newest of 3) — corrected" in legend, legend
+    assert not _OLD_DATE.search(" | ".join(legend)), legend
+    assert overlay["date"] == "2026-04-03"          # what code reads: the ISO day, as it was
+
+
+def test_a_saved_unit_document_says_its_final_tests_day_the_apps_way(tmp_path):
+    """On paper, built as the chart window's Save builds it with the overlay switched on."""
+    from laser_trim_analyzer.core.ft_overlay import load_ft_overlay
+    from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
+    from laser_trim_analyzer.gui.v6.widgets import unit_chart_modal as ucm
+    db, unit_id = _linked_final_tests(tmp_path)
+    data = ucm.load_unit_track(db, unit_id)
+    overlay = load_ft_overlay(db, unit_id, trim_track_id=data["track_id"],
+                              trim_positions=data["position_data"])
+    row = {"analysis_id": unit_id, "serial": "S1", "file_date": datetime(2026, 3, 1, 9, 30)}
+    fig = build_unit_export_figure(ucm.unit_document_meta(row, data), data,
+                                   ucm.document_fail_points(data), ft_overlay=overlay)
+    legend = [t.get_text() for t in fig.axes[0].get_legend().get_texts()]
+    words = [t.get_text() for ax in fig.axes for t in ax.texts]
+    assert "Final test 3 Apr 2026 (newest of 3) — corrected" in legend, legend
+    assert "Final test: 3 Apr 2026 (match 0.93)" in words, words
+    assert "Trim Date: 1 Mar 2026" in words, words
+    assert not _OLD_DATE.search(" | ".join(legend + words)), legend + words
+
+
+@pytest.mark.parametrize("ft_positions, why", [
+    (None, "stored no point-by-point sweep"),
+    ([0.0, -0.02, 0.03, -0.01, 0.02, -0.03, 0.01, 0.0], "stored no usable position column"),
+], ids=["no sweep", "a column that does not sweep"])
+def test_a_final_test_that_cannot_be_overlaid_is_named_by_its_day_the_apps_way(
+        tmp_path, ft_positions, why):
+    """The chart window prints this reason under the chart in place of the overlay."""
+    from laser_trim_analyzer.core.ft_overlay import load_ft_overlay
+    db, unit_id = _linked_final_tests(tmp_path, tested=(datetime(2026, 4, 7, 8),),
+                                      ft_positions=ft_positions)
+    refused = load_ft_overlay(db, unit_id)
+    assert refused["available"] is False
+    assert refused["reason"].startswith(f"The linked final test (7 Apr 2026) {why}"), refused
+
+
+def test_a_linked_final_test_with_no_date_on_record_says_so(tmp_path):
+    """Neither a test date nor a file date: the legend names no day and the document says "no
+    date" -- never "None", and never a failed overlay."""
+    from laser_trim_analyzer.core.ft_overlay import load_ft_overlay
+    from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
+    from laser_trim_analyzer.gui.v6.widgets import unit_chart_modal as ucm
+    db, unit_id = _linked_final_tests(tmp_path, tested=(None,))
+    data = ucm.load_unit_track(db, unit_id)
+    overlay = load_ft_overlay(db, unit_id)
+    assert overlay["label"] == "Final test"
+    fig = build_unit_export_figure({"model": "INV-1", "serial": "S1", "n_tracks": 1,
+                                    "trim_date": "1 Mar 2026"}, data, [], ft_overlay=overlay)
+    words = [t.get_text() for ax in fig.axes for t in ax.texts]
+    assert "Final test: no date (match 0.93)" in words, words
+
+
 # The Model page's PDF of many graded each unit on its stored offset alone. On a unit the analyzer
 # rotated (a stored slope on theory) its X markers and its PASS/FAIL stamp could contradict the
 # same unit saved from its chart window -- 8415-1 SN 26's phantom fails again. ONE function grades

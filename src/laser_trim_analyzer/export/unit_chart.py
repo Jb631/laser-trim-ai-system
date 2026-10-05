@@ -340,8 +340,9 @@ def build_unit_export_figure(meta: Dict[str, Any], data: Dict[str, Any],
         lines.append(f"Trim Improvement: {data['trim_improvement_percent']:.1f}%")
     if ft_overlay and ft_overlay.get("available"):
         # Name the linked record so the overlay is traceable back to a file,
-        # confidence included — this is a fuzzy match, not a key join.
-        lines.append(f"Final test: {ft_overlay.get('date') or 'no date'}"
+        # confidence included — this is a fuzzy match, not a key join. Its day
+        # is the one core.ft_overlay wrote for the legend above ("3 Apr 2026").
+        lines.append(f"Final test: {ft_overlay.get('day') or 'no date'}"
                      f" (match {float(ft_overlay.get('confidence') or 0):.2f})")
         if (ft_overlay.get("n_links") or 1) > 1:
             lines.append(f"  newest of {ft_overlay['n_links']} tests")
