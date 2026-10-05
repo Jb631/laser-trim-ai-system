@@ -236,6 +236,102 @@ def resolve_ft_overlay_unit(db):
     return int(q[0]) if q else None
 
 
+def render_unit_charts(db, out: Path, manifest: list) -> None:
+    """A unit's chart as its window draws it and the document its Save writes: for the
+    fail-heavy unit, the multi-track unit, and a unit with a linked final test.
+
+    A function of its own so that tests/test_finish_pass_pages.py can run it on a small
+    database and read what it printed -- in another process, because of the stand-ins at
+    the top of this file."""
+    from laser_trim_analyzer.database.models import AnalysisResult as DBAR
+
+    # ---- 5. Unit modal chart + print export ----
+    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+        load_unit_track, compute_fail_points)
+    from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
+
+    def unit_meta(aid):
+        with db.session() as s:
+            r = s.query(DBAR.serial, DBAR.file_date).filter(DBAR.id == aid).first()
+        return str(r[0]), str(r[1]).split(" ")[0]
+
+    fail_heavy_aid, multitrack_aid = resolve_unit_fixtures(db)
+    for aid, note in [(fail_heavy_aid, "fail-heavy unit (most fail points in this DB)"),
+                      (multitrack_aid, "multi-track unit (track selector target)")]:
+        data = load_unit_track(db, aid)
+        serial, fdate = unit_meta(aid)
+        _k = data.get("optimal_slope") or 0.0
+        _theory = data.get("theory_data")
+        fp = compute_fail_points(data["error_data"], data["upper_limits"], data["lower_limits"],
+                                 offset=data.get("optimal_offset") or 0.0,
+                                 k=_k, theory=_theory)
+        cw = _v5chart()
+        cw.plot_error_vs_position(
+            positions=data["position_data"], trimmed_errors=data["error_data"],
+            upper_limits=data["upper_limits"] or None,
+            lower_limits=data["lower_limits"] or None,
+            untrimmed_positions=data["untrimmed_positions"] or None,
+            untrimmed_errors=data["untrimmed_errors"] or None,
+            offset=data.get("optimal_offset") or 0.0,
+            k=_k, theory_data=_theory,
+            trim_improvement_percent=data.get("trim_improvement_percent"),
+            trim_date=fdate, fail_points=fp,
+            title=f"Unit {serial}", serial_number=serial)
+        _save(cw, out / f"unit_screen_{aid}.png", manifest,
+              f"Unit modal screen chart aid={aid} fails={len(fp)} — {note}")
+
+        meta = {"model": data.get("model"), "serial": serial,
+                "system": data.get("system"), "trim_date": fdate,
+                "track_id": data.get("track_id"), "n_tracks": data.get("n_tracks", 1)}
+        fig = build_unit_export_figure(meta, data, fp)
+        fig.savefig(out / f"unit_export_{aid}.png", facecolor="white", bbox_inches="tight")
+        manifest.append(f"unit_export_{aid}.png | print export aid={aid} — {note}")
+        print("saved", f"unit_export_{aid}.png")
+
+    # ---- 5b. Trim-vs-FT overlay (V6's replacement for V5 Compare) ----
+    from laser_trim_analyzer.core.ft_overlay import load_ft_overlay
+
+    ov_aid = resolve_ft_overlay_unit(db)
+    if ov_aid is None:
+        print("skipped overlay render | no trim in this database has a linked "
+              "final test with a stored sweep")
+    else:
+        data = load_unit_track(db, ov_aid)
+        serial, fdate = unit_meta(ov_aid)
+        ov = load_ft_overlay(db, ov_aid, trim_track_id=data.get("track_id"),
+                             trim_positions=data.get("position_data"))
+        if not ov.get("available"):
+            print(f"skipped overlay render | aid={ov_aid}: {ov.get('reason')}")
+        else:
+            _k = data.get("optimal_slope") or 0.0
+            fp = compute_fail_points(data["error_data"], data["upper_limits"],
+                                     data["lower_limits"],
+                                     offset=data.get("optimal_offset") or 0.0,
+                                     k=_k, theory=data.get("theory_data"))
+            cw = _v5chart()
+            cw.plot_error_vs_position(
+                positions=data["position_data"], trimmed_errors=data["error_data"],
+                upper_limits=data["upper_limits"] or None,
+                lower_limits=data["lower_limits"] or None,
+                offset=data.get("optimal_offset") or 0.0,
+                k=_k, theory_data=data.get("theory_data"),
+                trim_date=fdate, fail_points=fp, ft_overlay=ov,
+                title=f"Unit {serial} + final test", serial_number=serial)
+            _save(cw, out / f"unit_ft_overlay_screen_{ov_aid}.png", manifest,
+                  f"Unit + FT overlay aid={ov_aid} — {ov['label']}; FT trace "
+                  "must carry its OWN band and correction")
+            meta = {"model": data.get("model"), "serial": serial,
+                    "system": data.get("system"), "trim_date": fdate,
+                    "track_id": data.get("track_id"),
+                    "n_tracks": data.get("n_tracks", 1)}
+            fig = build_unit_export_figure(meta, data, fp, ft_overlay=ov)
+            fig.savefig(out / f"unit_ft_overlay_export_{ov_aid}.png",
+                        facecolor="white", bbox_inches="tight")
+            manifest.append(f"unit_ft_overlay_export_{ov_aid}.png | print export "
+                            f"with FT overlay — {ov['label']}")
+            print("saved", f"unit_ft_overlay_export_{ov_aid}.png")
+
+
 def main(out_dir: str, db_path: Path) -> int:
     if not db_path.exists():
         # BEFORE DatabaseManager, which CREATES the file it is handed: charts
@@ -404,91 +500,8 @@ def main(out_dir: str, db_path: Path) -> int:
         _save(h, out / f"history_{model}_{metric}.png", manifest,
               f"HistoryTab {model}/{metric} — panel titles clear of ticks")
 
-    # ---- 5. Unit modal chart + print export ----
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
-        load_unit_track, compute_fail_points)
-    from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
-
-    def unit_meta(aid):
-        with db.session() as s:
-            r = s.query(DBAR.serial, DBAR.file_date).filter(DBAR.id == aid).first()
-        return str(r[0]), str(r[1]).split(" ")[0]
-
-    fail_heavy_aid, multitrack_aid = resolve_unit_fixtures(db)
-    for aid, note in [(fail_heavy_aid, "fail-heavy unit (most fail points in this DB)"),
-                      (multitrack_aid, "multi-track unit (track selector target)")]:
-        data = load_unit_track(db, aid)
-        serial, fdate = unit_meta(aid)
-        _k = data.get("optimal_slope") or 0.0
-        _theory = data.get("theory_data")
-        fp = compute_fail_points(data["error_data"], data["upper_limits"], data["lower_limits"],
-                                 offset=data.get("optimal_offset") or 0.0,
-                                 k=_k, theory=_theory)
-        cw = _v5chart()
-        cw.plot_error_vs_position(
-            positions=data["position_data"], trimmed_errors=data["error_data"],
-            upper_limits=data["upper_limits"] or None,
-            lower_limits=data["lower_limits"] or None,
-            untrimmed_positions=data["untrimmed_positions"] or None,
-            untrimmed_errors=data["untrimmed_errors"] or None,
-            offset=data.get("optimal_offset") or 0.0,
-            k=_k, theory_data=_theory,
-            trim_improvement_percent=data.get("trim_improvement_percent"),
-            trim_date=fdate, fail_points=fp,
-            title=f"Unit {serial}", serial_number=serial)
-        _save(cw, out / f"unit_screen_{aid}.png", manifest,
-              f"Unit modal screen chart aid={aid} fails={len(fp)} — {note}")
-
-        meta = {"model": data.get("model"), "serial": serial,
-                "system": data.get("system"), "trim_date": fdate,
-                "track_id": data.get("track_id"), "n_tracks": data.get("n_tracks", 1)}
-        fig = build_unit_export_figure(meta, data, fp)
-        fig.savefig(out / f"unit_export_{aid}.png", facecolor="white", bbox_inches="tight")
-        manifest.append(f"unit_export_{aid}.png | print export aid={aid} — {note}")
-        print("saved", f"unit_export_{aid}.png")
-
-    # ---- 5b. Trim-vs-FT overlay (V6's replacement for V5 Compare) ----
-    from laser_trim_analyzer.core.ft_overlay import load_ft_overlay
-
-    ov_aid = resolve_ft_overlay_unit(db)
-    if ov_aid is None:
-        print("skipped overlay render | no trim in this database has a linked "
-              "final test with a stored sweep")
-    else:
-        data = load_unit_track(db, ov_aid)
-        serial, fdate = unit_meta(ov_aid)
-        ov = load_ft_overlay(db, ov_aid, trim_track_id=data.get("track_id"),
-                             trim_positions=data.get("position_data"))
-        if not ov.get("available"):
-            print(f"skipped overlay render | aid={ov_aid}: {ov.get('reason')}")
-        else:
-            _k = data.get("optimal_slope") or 0.0
-            fp = compute_fail_points(data["error_data"], data["upper_limits"],
-                                     data["lower_limits"],
-                                     offset=data.get("optimal_offset") or 0.0,
-                                     k=_k, theory=data.get("theory_data"))
-            cw = _v5chart()
-            cw.plot_error_vs_position(
-                positions=data["position_data"], trimmed_errors=data["error_data"],
-                upper_limits=data["upper_limits"] or None,
-                lower_limits=data["lower_limits"] or None,
-                offset=data.get("optimal_offset") or 0.0,
-                k=_k, theory_data=data.get("theory_data"),
-                trim_date=fdate, fail_points=fp, ft_overlay=ov,
-                title=f"Unit {serial} + final test", serial_number=serial)
-            _save(cw, out / f"unit_ft_overlay_screen_{ov_aid}.png", manifest,
-                  f"Unit + FT overlay aid={ov_aid} — {ov['label']}; FT trace "
-                  "must carry its OWN band and correction")
-            meta = {"model": data.get("model"), "serial": serial,
-                    "system": data.get("system"), "trim_date": fdate,
-                    "track_id": data.get("track_id"),
-                    "n_tracks": data.get("n_tracks", 1)}
-            fig = build_unit_export_figure(meta, data, fp, ft_overlay=ov)
-            fig.savefig(out / f"unit_ft_overlay_export_{ov_aid}.png",
-                        facecolor="white", bbox_inches="tight")
-            manifest.append(f"unit_ft_overlay_export_{ov_aid}.png | print export "
-                            f"with FT overlay — {ov['label']}")
-            print("saved", f"unit_ft_overlay_export_{ov_aid}.png")
+    # ---- 5 + 5b. Unit charts and their saved documents ----
+    render_unit_charts(db, out, manifest)
 
     # ---- 6. Evidence pack + copy summary (data products) ----
     from laser_trim_analyzer.export.evidence import (
