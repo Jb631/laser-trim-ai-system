@@ -49,12 +49,14 @@ def _settle(app, cond, seconds=30.0) -> bool:
 
 
 class FakeConfig:
-    """The three things the pages read from the config, and a save() that only counts."""
+    """What the pages read from the config, and a save() that only counts."""
     def __init__(self, path):
-        from laser_trim_analyzer.config import IngestConfig
+        from laser_trim_analyzer.config import ActiveModelsConfig, IngestConfig, QualityLogsConfig
         self.ingest = IngestConfig()
+        self.quality_logs = QualityLogsConfig()
         self.database = SimpleNamespace(path=str(path))
-        self.active_models = SimpleNamespace(model_prices={}, cost_ratio=0.5)
+        self.active_models = ActiveModelsConfig(model_prices={}, cost_ratio=0.5)
+        self.ml = SimpleNamespace(drift_sensitivity="standard", min_samples_for_training=20)
         self.saved = 0
 
     def save(self):
@@ -436,7 +438,6 @@ def test_a_run_that_breaks_says_so_gives_the_buttons_back_and_the_next_run_start
 
 
 def test_the_folder_list_is_the_configs_and_every_change_is_saved(win, tmp_path):
-    from laser_trim_analyzer.gui.qt.settings_page import classic_command
     page = win.pages["settings"]
     win.show_page("settings")
     a, b = tmp_path / "laser", tmp_path / "final test"
@@ -450,8 +451,8 @@ def test_the_folder_list_is_the_configs_and_every_change_is_saved(win, tmp_path)
     page.folders.setCurrentRow(0)
     page.remove()
     assert win.config.ingest.folders == [str(a)] and page.folders.count() == 1
+    page.show_section("copy")
     assert "Database:" in page.facts.text() and "PySide6" in page.facts.text()
-    assert classic_command() == [sys.executable, "-m", "laser_trim_analyzer", "--v6"]
 
 
 def test_the_entry_point_starts_the_new_screens_on_the_apps_own_database(monkeypatch):

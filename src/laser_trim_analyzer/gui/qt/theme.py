@@ -52,6 +52,24 @@ QLabel[role="title"] {{ font-size: 24px; font-weight: 500; }}
 QLabel[role="eyebrow"] {{ color: {FAINT}; font-size: 10.5px; font-weight: 500; }}
 QLabel[role="dim"] {{ color: {DIM}; }}
 QLabel[role="bad"] {{ color: {BAD}; }}
+QLabel[role="heading"] {{ font-size: 18px; font-weight: 500; }}
+QLabel[role="strong"] {{ font-weight: 500; }}
+QFrame[role="card"] {{ background: {BG1}; border: 1px solid {LINE}; border-radius: 12px; }}
+QScrollArea, QScrollArea > QWidget > QWidget, QStackedWidget {{ background: transparent; border: none; }}
+QPlainTextEdit {{ background: {BG1}; color: {TEXT}; border: 1px solid {LINE}; border-radius: 10px; padding: 6px 10px;
+    selection-background-color: {BG3}; }}
+QPlainTextEdit:focus {{ border: 1px solid {ACCENT}; }}
+QComboBox {{ background: {BG1}; color: {TEXT}; border: 1px solid {LINE}; border-radius: 17px; padding: 6px 14px; }}
+QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox QAbstractItemView {{ background: {BG2}; color: {TEXT}; border: 1px solid {LINE};
+    selection-background-color: {BG3}; outline: 0; }}
+QCheckBox, QRadioButton {{ spacing: 9px; padding: 3px 0; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 15px; height: 15px; border: 1px solid {FAINT};
+    background: {BG1}; }}
+QCheckBox::indicator {{ border-radius: 4px; }}
+QRadioButton::indicator {{ border-radius: 8px; }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; }}
 QToolTip {{ background: {BG3}; color: {TEXT}; border: 1px solid {LINE}; padding: 5px 8px; }}
 QMessageBox, QInputDialog, QFileDialog {{ background: {BG1}; }}
 """

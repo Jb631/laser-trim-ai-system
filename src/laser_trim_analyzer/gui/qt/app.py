@@ -4,11 +4,15 @@
   Model      one model's page (Ctrl+K, or click its name, to open another)
   Findings   everything the findings engine has on file
   Process    read new files in
-  Settings   the folders, where the data is, the way to the classic screens
+  Settings   the files to read, prices, specs, alerts, training, the database
 
 Nothing slow runs on the window's thread: a page's data is worked out on a worker thread
 (`background`) and handed back through a Qt signal, and a result that arrives after the user has
 moved on (another model, another period) is dropped, not drawn.
+
+One long run at a time: Process new files, or a Settings job (a re-grade, a retrain, a repair,
+a log read). Each refuses to start while another runs -- they write to the same database -- and
+the window will not close until it has finished.
 """
 from __future__ import annotations
 
@@ -17,7 +21,7 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -177,6 +181,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tokens = {"model": 0, "overview": 0, "findings": 0}
         self._loaded = set()
         self._dialogs = []
+        self._jobs: Dict[int, Tuple[str, threading.Event]] = {}     # the Settings job running, if any
         self._bridge = _Bridge()
         self.setWindowTitle("Laser Trim Analyzer")
         self.rail = Rail(self)
@@ -346,6 +351,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rail.busy = on
         self.rail.update()
 
+    # ---- one long run at a time ------------------------------------------------------------------
+    def busy(self) -> Optional[str]:
+        """What long run is going, by name ("Process new files", "A final-test re-grade"), or None."""
+        if self.pages["process"].running:
+            return "Process new files"
+        for name, _cancel in self._jobs.values():
+            return name
+        return None
+
+    def job_started(self, name: str, cancel: threading.Event) -> None:
+        self._jobs[id(cancel)] = (name, cancel)
+        self.run_changed(True)
+
+    def job_ended(self, cancel: threading.Event) -> None:
+        self._jobs.pop(id(cancel), None)
+        self.run_changed(self.busy() is not None)
+
     def settings_changed(self) -> None:
         self.pages["process"].refresh()
 
@@ -371,6 +393,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.pages["process"].running:
             self.show_page("process")
             self.say("New files are still being read in — press Stop and let it finish the file in hand before closing.")
+            e.ignore()
+        elif self._jobs:
+            self.show_page("settings")
+            self.say(f"{self.busy()} is still running — let it finish before closing (a re-grade can be stopped "
+                     "on Settings ▸ Database).")
             e.ignore()
         else:
             e.accept()

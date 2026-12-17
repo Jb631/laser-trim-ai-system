@@ -127,7 +127,7 @@ class OverviewData:
         lost = self.lost = charge(self._ft_units(), prices, cost_ratio)
         self.money_by_model = {m: v["dollars"] for m, v in lost["models"].items()}
         if lost["no_prices"]:
-            self.tiles["money"] = _none(small="no unit prices loaded: add the backlog in the classic screens' Settings")
+            self.tiles["money"] = _none(small="no unit prices loaded: upload the backlog in Settings ▸ Prices and active models")
             return
         # The units the total charges, then the ones it cannot: together, the final-test card's
         # own "failed" count.

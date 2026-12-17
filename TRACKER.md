@@ -1279,8 +1279,15 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         into paperwork / customer side / not decided is MY reading of the log's own labels, shown
         beside the count; the turnback log repeats the inspection reports' element rejects, so it
         adds causes and element types, not counts (`tests/test_quality_logs.py`).
-      - [ ] New Settings with every classic tool; the classic-screens button gone.
-      - [ ] Process new files reads the changed logs after the folders.
+      - [x] New Settings with every classic tool, down the left: Files to read (folders and the
+        four logs), Prices and active models (the backlog upload), Model specs, Drift alerts,
+        Training, Database (scan, clean-up, skipped and unreadable files, findings, statuses,
+        missing tracks, the final-test re-grade with Stop), This copy of the app. The button that
+        opened the classic screens is gone. One long run at a time across the whole window
+        (Process or a Settings job), and the window will not close while one runs. A delete asks
+        first; a job counts first and says what came of the answer (`tests/test_qt_settings.py`).
+      - [x] Process new files reads the changed logs after the folders; a log alone is something to
+        run. A log that cannot be read is named in the summary and on its Settings row, in red.
       - [ ] Overview: the line station by station (the logs beside trim and final test), yield
         by laser month by month on the unit rule; a model's page: its inspections, MRB, returns.
       - [ ] One launcher: `run_new.bat` / `launch_new.command`; the V5 screens and the classic

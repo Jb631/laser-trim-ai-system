@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import Qt
 
 from laser_trim_analyzer.core import ingest_run
+from laser_trim_analyzer.core import quality_logs as QL
 from laser_trim_analyzer.core.ingest_run import (BUCKETS, TICK_SECONDS, EtaEstimator, IngestReport,
                                                  ProgressCoalescer, format_ingest_summary, format_progress_line)
 
@@ -70,7 +71,7 @@ class ProcessPage(QtWidgets.QWidget):
         self.where = label("", "dim", wrap=True)
         lay.addWidget(self.where)
         lay.addSpacing(8)
-        lay.addWidget(label("YOUR FOLDERS, IN THE ORDER THEY RUN", "eyebrow"))
+        lay.addWidget(label("WHAT IS READ, IN THIS ORDER", "eyebrow"))
         self.folders = QtWidgets.QListWidget()
         self.folders.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
         self.folders.setMaximumHeight(190)
@@ -83,8 +84,8 @@ class ProcessPage(QtWidgets.QWidget):
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.clicked.connect(self.stop)
         self.stop_btn.setEnabled(False)
-        edit = QtWidgets.QPushButton("Change the folders…")
-        edit.clicked.connect(lambda: self.host.show_page("settings"))
+        edit = QtWidgets.QPushButton("Change what is read…")
+        edit.clicked.connect(self.change)
         for b in (self.go, self.one, self.stop_btn):
             row.addWidget(b)
         row.addStretch(1)
@@ -109,21 +110,34 @@ class ProcessPage(QtWidgets.QWidget):
         self.finished.connect(self._done, Qt.QueuedConnection)
         self.phase.connect(self.line.setText, Qt.QueuedConnection)
 
+    def change(self) -> None:
+        self.host.show_page("settings")
+        self.host.pages["settings"].show_section("files")
+
     # ---- what the page shows before a run ----------------------------------------------------
     def refresh(self) -> None:
         from laser_trim_analyzer.config import missing_ingest_folders
         cfg = self.host.config
         folders = list(cfg.ingest.folders)
+        logs = self._logs()
         missing = dict(missing_ingest_folders(folders))
         self.folders.clear()
         for i, f in enumerate(folders, 1):
             self.folders.addItem(f"{i}.  {f}" + (f"     — cannot be used: {missing[f]}" if f in missing else ""))
         if not folders:
             self.folders.addItem("No folders are remembered yet — add them in Settings, or run a specific folder.")
+        for log in QL.LOGS:
+            if log in logs:
+                self.folders.addItem(f"Then, if it has changed:  {QL.TITLES[log]} — {logs[log]}")
         self.where.setText(f"New and changed files are read into {cfg.database.path}. Files already in the "
-                           "database are skipped; nothing on the share is changed.")
+                           "database are skipped, a quality log is read only when it has changed, and nothing "
+                           "on the share is changed.")
         if not self.running:
-            self.go.setEnabled(bool(folders))
+            self.go.setEnabled(bool(folders or logs))
+
+    def _logs(self) -> dict:
+        """The quality logs chosen in Settings: {log: its file}."""
+        return {k: v for k, v in dict(self.host.config.quality_logs.paths).items() if v}
 
     @property
     def running(self) -> bool:
@@ -138,8 +152,14 @@ class ProcessPage(QtWidgets.QWidget):
     def start(self, folders: Optional[List[str]] = None) -> bool:
         """Start a run over `folders` (default: the remembered ones). False when one is running
         already or there is nothing to run."""
-        folders = list(folders if folders is not None else self.host.config.ingest.folders)
-        if self.running or not folders:
+        remembered = folders is None
+        folders = list(self.host.config.ingest.folders if remembered else folders)
+        logs = self._logs() if remembered else {}         # "run this folder" reads that folder only
+        if self.running or not (folders or logs):
+            return False
+        busy = self.host.busy()
+        if busy:
+            self.summary.setText(f"{busy} is still running — let it finish first: both work on the same database.")
             return False
         self._cancel = threading.Event()
         self._coalescer, self._eta = ProgressCoalescer(), EtaEstimator()
@@ -152,7 +172,7 @@ class ProcessPage(QtWidgets.QWidget):
         self.line.setText("Looking for new files…")
         self.bar.setRange(0, 0)                       # busy until the total is known
         self._set_running(True)
-        self._thread = threading.Thread(target=self._work, args=(folders, self._cancel, self._coalescer),
+        self._thread = threading.Thread(target=self._work, args=(folders, logs, self._cancel, self._coalescer),
                                         name="ingest", daemon=True)
         self._thread.start()
         self.timer.start()
@@ -167,13 +187,14 @@ class ProcessPage(QtWidgets.QWidget):
     def _set_running(self, on: bool) -> None:
         # With no folders remembered the main button has nothing to run: it stays off, and the
         # list above says why.
-        self.go.setEnabled(not on and bool(self.host.config.ingest.folders))
+        self.go.setEnabled(not on and bool(self.host.config.ingest.folders or self._logs()))
         self.one.setEnabled(not on)
         self.stop_btn.setEnabled(on)
         self.host.run_changed(on)
 
-    def _work(self, folders, cancel, coalescer) -> None:
-        """The worker thread. Plain values in, a signal out -- never a widget."""
+    def _work(self, folders, logs, cancel, coalescer) -> None:
+        """The worker thread. Plain values in, a signal out -- never a widget. The test-file folders
+        first, then each quality log that has changed since it was last read."""
         state = self._state
 
         def folder_start(i, n, folder):
@@ -183,12 +204,13 @@ class ProcessPage(QtWidgets.QWidget):
             report = ingest_run.run_folders(
                 folders, db=self.host.db, config=self.host.config, incremental=True, progress=coalescer,
                 on_phase=self.phase.emit, on_total=lambda n: state.__setitem__("n", n),
-                on_folder_start=folder_start, cancel=cancel)
-        except Exception as exc:                      # run_folders returns failures as data; this is something else
+                on_folder_start=folder_start, cancel=cancel) if folders else None
+            lines = [] if cancel.is_set() else QL.read_all(self.host.db, logs, say=self.phase.emit)
+        except Exception as exc:                      # both return failures as data; this is something else
             logger.exception("Ingest run failed")
             self.finished.emit(exc)
             return
-        self.finished.emit(report)
+        self.finished.emit((report, lines))
 
     def _tick(self) -> None:
         """The window's thread, four times a second: one snapshot, one repaint."""
@@ -231,12 +253,14 @@ class ProcessPage(QtWidgets.QWidget):
             self.line.setText("Nothing is running.")
             self.host.say("Processing stopped on an error — see the Process page.")
             return
-        report: IngestReport = result
-        text = format_ingest_summary(report)
+        report, log_lines = result
+        report = report if report is not None else IngestReport()
+        said = ([format_ingest_summary(report)] if self._state.get("folders") else []) + list(log_lines)
+        text = "\n".join(said) or "Nothing to read."
         self.bar.setRange(0, 1)
         self.bar.setValue(0 if report.cancelled else 1)
         self.summary.setText(text + ("\nStopped part-way: press Process new files to continue where this left off."
                                      if report.cancelled else ""))
         self.line.setText("Nothing is running.")
-        self.host.say(text)
+        self.host.say(said[0] if said else text)
         self.host.data_changed()
