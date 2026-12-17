@@ -5045,8 +5045,11 @@ def check_usability_glosses() -> None:
          "Baseline → last lot", "model page says what 'Also moving' shows (baseline → last lot)"),
         ("src/laser_trim_analyzer/gui/v6/widgets/drift_metrics_tab.py",
          "historical lot medians", "drift tab explains σ in lot language (in full)"),
+        # 2026-12-16 (K1): the list counts UNITS now, so its key says which two figures the gap
+        # is between -- final trim yield and final test. This entry still read the old sentence
+        # ("Gap = Trim − FT") and went red on the first full sweep after the rewording.
         ("src/laser_trim_analyzer/gui/v6/widgets/worst_models_list.py",
-         "Gap = Trim − FT", "lowest-yield list explains Gap"),
+         "Gap = final trim yield − final test", "lowest-yield list explains Gap"),
         # 2026-09-24 (facelift step 2, T7) .. 2026-09-25 (F5): Triage's browse list explained its
         # status word, its date and its Active scope. Its heir (2026-10-02) is the Overview: one
         # clock named under its heading, every other active model in "Everything else", and the
