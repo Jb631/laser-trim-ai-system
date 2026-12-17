@@ -280,6 +280,25 @@ METRIC_LABELS = {
 }
 
 
+# What each watched figure means, in plain words -- the one place a user meets the full set (both
+# Settings screens show it under the drift-alert choice).
+METRIC_GLOSS: Dict[str, str] = {
+    "linearity_fail_fraction": "share of a lot's units failing linearity — catches lots that fail MORE units even when averages look normal",
+    "ft_fail_fraction": "share of a FINAL-TEST lot failing — watches the last, most expensive station",
+    "escape_fraction": "share of trim-PASSED units that then failed final test — the trim verdict losing its predictive power",
+    "untrimmed_error_max": "worst pre-trim linearity error — incoming element quality",
+    "untrimmed_sigma_gradient": "pre-trim noise level of the element",
+    "sigma_gradient": "post-trim noise level",
+    "untrimmed_resistance": "element resistance before trim",
+    "linearity_error": "worst post-trim error vs spec (the customer requirement)",
+    "measured_electrical_angle": "measured electrical angle of the element",
+    "trim_pass_count": "how many trim passes units needed",
+    "resistance_change_percent": "how much trimming moved resistance",
+    "max_smoothness_value": "worst output-smoothness deviation",
+    "composite_trim_risk_score": "ML score combining the trim-effort signals above",
+}
+
+
 def metric_label(metric: str) -> str:
     """Human-readable label for a metric key (graceful passthrough)."""
     return METRIC_LABELS.get(metric, metric)

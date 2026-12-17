@@ -8,7 +8,7 @@ from laser_trim_analyzer.gui.v6.theme import ThemeManager
 from laser_trim_analyzer.gui.v6.ui_dispatch import post_ui
 from laser_trim_analyzer.gui.v6.widgets import blocks
 from laser_trim_analyzer.gui.v6.widgets.sensitivity_slider import SensitivitySlider
-from laser_trim_analyzer.ml.drift_types import WATCHED_METRICS, metric_label
+from laser_trim_analyzer.ml.drift_types import METRIC_GLOSS, WATCHED_METRICS, metric_label
 from laser_trim_analyzer.ml.manager import apply_sensitivity_preset, preview_alert_count
 
 
@@ -53,21 +53,7 @@ def build_alert_thresholds_section(parent, theme: ThemeManager, app) -> None:
 
     # Educational: what each watched metric means — plain language, since this
     # list is the only place a user meets the full metric set (jargon sweep).
-    _GLOSS = {
-    "linearity_fail_fraction": "share of a lot's units failing linearity — catches lots that fail MORE units even when averages look normal",
-        "ft_fail_fraction": "share of a FINAL-TEST lot failing — watches the last, most expensive station",
-        "escape_fraction": "share of trim-PASSED units that then failed final test — the trim verdict losing its predictive power",
-        "untrimmed_error_max": "worst pre-trim linearity error — incoming element quality",
-        "untrimmed_sigma_gradient": "pre-trim noise level of the element",
-        "sigma_gradient": "post-trim noise level",
-        "untrimmed_resistance": "element resistance before trim",
-        "linearity_error": "worst post-trim error vs spec (the customer requirement)",
-        "measured_electrical_angle": "measured electrical angle of the element",
-        "trim_pass_count": "how many trim passes units needed",
-        "resistance_change_percent": "how much trimming moved resistance",
-        "max_smoothness_value": "worst output-smoothness deviation",
-        "composite_trim_risk_score": "ML score combining the trim-effort signals above",
-    }
+    _GLOSS = METRIC_GLOSS
     desc = ctk.CTkFrame(parent, fg_color="transparent")
     desc.pack(side="top", fill="x", pady=(0, t.SPACE_MD))
     # Same three-section order as the Model page (2026-07-13 design pass).

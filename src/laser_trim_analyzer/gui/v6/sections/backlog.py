@@ -14,106 +14,25 @@ model_prices (a model with no open orders this week keeps its last known price �
 it's still useful for cost analytics).
 """
 import threading
-from datetime import date
 from pathlib import Path
 
 import customtkinter as ctk
 
-from laser_trim_analyzer.core.backlog import Backlog, BacklogFormatError, parse_backlog
-from laser_trim_analyzer.gui.v6 import formats
+from laser_trim_analyzer.core.backlog import (BacklogFormatError, apply_backlog, apply_parsed_backlog,  # noqa: F401
+                                              full_summary, migrate_hand_pinned_list, parse_backlog,
+                                              rebuild_active_list, source_on_screen, summary_from_config)
 from laser_trim_analyzer.gui.v6.theme import ThemeManager
 from laser_trim_analyzer.gui.v6.ui_dispatch import post_ui
 from laser_trim_analyzer.gui.v6.widgets import blocks
 
 
-_UPLOADED = " · uploaded "
-
-
-def _source_on_screen(source: str) -> str:
-    """The saved label with its upload day in the app's words -- "Backlog 09-18-26.xls · uploaded
-    20 Sep 2026" -- where it said "uploaded 2026-09-20" (review of option B, 2026-10-04: the one
-    ISO date left in Settings). A label with no readable day is shown as it was saved."""
-    name, said, day = (source or "").rpartition(_UPLOADED)
-    words = formats.day(day) if said else formats.NONE
-    return source if words == formats.NONE else f"{name}{said}{words}"
-
-
-def rebuild_active_list(cfg) -> None:
-    """mps_models is what every screen reads: the last backlog's models plus the manual pins."""
-    cfg.mps_models = sorted(set(cfg.backlog_models or []) | set(cfg.pinned_models or []))
-
-
-def _apply_parsed_backlog(app, backlog: Backlog, source_name: str) -> str:
-    """The mutation half of an upload, given an already-parsed Backlog. Split out
-    of apply_backlog() so the section can parse once, keep the Backlog object
-    around to list unmatched items in the UI, and still funnel the actual state
-    change through one place."""
-    cfg = app.config.active_models
-    cfg.backlog_models = list(backlog.models)
-    cfg.backlog_open_qty = dict(backlog.open_qty)
-    merged_prices = dict(cfg.model_prices or {})
-    merged_prices.update(backlog.prices)          # MERGE: absent-this-week keeps its old price
-    cfg.model_prices = merged_prices
-    # Saved with the ISO day: config.yaml is data, and every label saved before 2026-10-04 says
-    # it that way too. The screen says it the app's way (_source_on_screen).
-    cfg.backlog_source = f"{source_name}{_UPLOADED}{date.today().isoformat()}"
-    rebuild_active_list(cfg)
-    app.config.save()
-    return _full_summary(cfg.backlog_source, backlog)
-
-
-def apply_backlog(app, df, source_name: str) -> str:
-    """Parse `df` (already read from the uploaded file) as a backlog export and
-    apply it to app.config: REPLACES backlog_models/backlog_open_qty, MERGES
-    model_prices, sets backlog_source, rebuilds mps_models, saves, and returns
-    the summary line.
-
-    Tk-free and pure aside from the DB read and the config save, so it's directly
-    testable without a file dialog or a worker thread.
-
-    Raises BacklogFormatError verbatim on a file that isn't a backlog export;
-    parse_backlog runs BEFORE anything on app.config is touched, so a raise here
-    leaves the config completely unchanged and unsaved.
-    """
-    known = app.db.get_known_models()
-    backlog = parse_backlog(df, known)
-    return _apply_parsed_backlog(app, backlog, source_name)
-
-
-def _full_summary(source_line: str, backlog: Backlog) -> str:
-    """The summary shown right after a successful upload, while the parsed
-    Backlog (and so its unmatched count) is still at hand."""
-    return (f"{_source_on_screen(source_line)} — {len(backlog.models)} active models · "
-            f"{backlog.matched_units:,} open units · {len(backlog.prices)} priced · "
-            f"{len(backlog.unmatched)} backlog items not recognised (add-ons such as "
-            f"FAI/LAT/TEST UNITS, and products the app does not track)")
-
-
-def _summary_from_config(cfg) -> str:
-    """Rebuild the summary from persisted config alone — used when the section
-    opens (e.g. after an app restart), before any upload has happened this
-    session. The four config fields don't include the unmatched-items list (it's
-    the raw file's Item IDs, not app state worth persisting), so this version
-    omits that clause; it comes back as soon as the next upload runs."""
-    if not cfg.backlog_source and not cfg.backlog_models:
-        return "No backlog uploaded yet — upload one below to set active models and pricing."
-    n_models = len(cfg.backlog_models or [])
-    n_units = sum((cfg.backlog_open_qty or {}).values())
-    prices = cfg.model_prices or {}
-    n_priced = sum(1 for m in (cfg.backlog_models or []) if m in prices)
-    source = _source_on_screen(cfg.backlog_source) or "(backlog)"
-    return (f"{source} — {n_models} active models · {n_units:,} open units · "
-            f"{n_priced} priced")
-
-
-def _migrate_hand_pinned_list(cfg) -> None:
-    """One-time upgrade path: before this section existed, mps_models WAS the
-    hand-pinned list. If neither pinned_models nor backlog_models has ever been
-    set, whatever is in mps_models now was hand-pinned — move it to
-    pinned_models so it survives the first backlog upload. Not saved here (per
-    the E1 design, docs/decisions/2026-09-ledger-decisions.md); it is saved with whatever the user does next."""
-    if cfg.mps_models and not cfg.pinned_models and not cfg.backlog_models:
-        cfg.pinned_models = list(cfg.mps_models)
+# The upload's logic is core/backlog's (one body with the new screens' Settings, 2026-12-17);
+# these names stay so this section and its tests read as they did.
+_source_on_screen = source_on_screen
+_apply_parsed_backlog = apply_parsed_backlog
+_full_summary = full_summary
+_summary_from_config = summary_from_config
+_migrate_hand_pinned_list = migrate_hand_pinned_list
 
 
 def build_backlog_section(parent, theme: ThemeManager, app) -> None:

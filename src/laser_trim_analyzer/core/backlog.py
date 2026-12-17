@@ -14,6 +14,7 @@ The export carries customer names and PO numbers. They are never read into the
 result: only model, open quantity, price and the earliest need date leave here.
 """
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Dict, Iterable, List, Optional
 
 import pandas as pd
@@ -91,3 +92,82 @@ def parse_backlog(df: pd.DataFrame, known_models: Iterable[str]) -> Backlog:
             out.earliest_need[model] = needs.min().date().isoformat()
     out.models.sort()
     return out
+
+
+# ---- applying an upload to the settings ---------------------------------------------------------
+# One body for every Settings screen (moved here from the classic screens' backlog section,
+# 2026-12-17). `host` is anything with `.config` (the app's Config) and `.db` (its database).
+_UPLOADED = " · uploaded "
+
+
+def source_on_screen(source: str) -> str:
+    """The saved label with its upload day in the app's words -- "Backlog 09-18-26.xls · uploaded
+    20 Sep 2026" -- where it is saved as "uploaded 2026-09-20". A label whose day does not read is
+    shown as it was saved."""
+    name, said, day = (source or "").rpartition(_UPLOADED)
+    try:
+        d = date.fromisoformat(day.strip()[:10]) if said else None
+    except ValueError:
+        d = None
+    return f"{name}{said}{d.day} {d:%b %Y}" if d else source
+
+
+def rebuild_active_list(cfg) -> None:
+    """mps_models is what every screen reads: the last backlog's models plus the manual pins."""
+    cfg.mps_models = sorted(set(cfg.backlog_models or []) | set(cfg.pinned_models or []))
+
+
+def full_summary(source_line: str, backlog: Backlog) -> str:
+    """The line shown right after an upload, while the parsed backlog (and so the count of items
+    not recognised) is still at hand."""
+    return (f"{source_on_screen(source_line)} — {len(backlog.models)} active models · "
+            f"{backlog.matched_units:,} open units · {len(backlog.prices)} priced · "
+            f"{len(backlog.unmatched)} backlog items not recognised (add-ons such as "
+            f"FAI/LAT/TEST UNITS, and products the app does not track)")
+
+
+def apply_parsed_backlog(host, backlog: Backlog, source_name: str) -> str:
+    """Apply an already-parsed backlog: REPLACES backlog_models / backlog_open_qty (this week's
+    list), MERGES model_prices (a model with no open orders this week keeps its last price), sets
+    backlog_source, rebuilds the active list, saves, and returns the summary line."""
+    cfg = host.config.active_models
+    cfg.backlog_models = list(backlog.models)
+    cfg.backlog_open_qty = dict(backlog.open_qty)
+    merged_prices = dict(cfg.model_prices or {})
+    merged_prices.update(backlog.prices)
+    cfg.model_prices = merged_prices
+    # Saved with the ISO day (config.yaml is data); the screen says it the app's way.
+    cfg.backlog_source = f"{source_name}{_UPLOADED}{date.today().isoformat()}"
+    rebuild_active_list(cfg)
+    host.config.save()
+    return full_summary(cfg.backlog_source, backlog)
+
+
+def apply_backlog(host, df, source_name: str) -> str:
+    """Parse `df` (already read from the file) as a backlog export and apply it (above).
+
+    Raises BacklogFormatError on a file that is not a backlog export: parse_backlog runs BEFORE
+    anything on the config is touched, so a raise leaves the settings unchanged and unsaved."""
+    backlog = parse_backlog(df, host.db.get_known_models())
+    return apply_parsed_backlog(host, backlog, source_name)
+
+
+def summary_from_config(cfg) -> str:
+    """The summary rebuilt from the saved settings alone (after a restart, before any upload this
+    session). The items not recognised are not saved, so this version leaves that clause out."""
+    if not cfg.backlog_source and not cfg.backlog_models:
+        return "No backlog uploaded yet — upload one below to set active models and pricing."
+    n_models = len(cfg.backlog_models or [])
+    n_units = sum((cfg.backlog_open_qty or {}).values())
+    prices = cfg.model_prices or {}
+    n_priced = sum(1 for m in (cfg.backlog_models or []) if m in prices)
+    source = source_on_screen(cfg.backlog_source) or "(backlog)"
+    return f"{source} — {n_models} active models · {n_units:,} open units · {n_priced} priced"
+
+
+def migrate_hand_pinned_list(cfg) -> None:
+    """One-time upgrade: before the backlog upload existed, mps_models WAS the hand-pinned list.
+    If neither pinned_models nor backlog_models has ever been set, move it to pinned_models so it
+    survives the first upload. Not saved here; it is saved with whatever the user does next."""
+    if cfg.mps_models and not cfg.pinned_models and not cfg.backlog_models:
+        cfg.pinned_models = list(cfg.mps_models)

@@ -8,43 +8,13 @@ import threading
 
 import customtkinter as ctk
 
-from laser_trim_analyzer.core.analyzer import (
-    format_exclude_points, human_to_exclude_json, parse_exclude_points)
+from laser_trim_analyzer.core.maintenance import build_spec_save_data, display_excludes  # noqa: F401
 from laser_trim_analyzer.gui.v6.theme import ThemeManager
 from laser_trim_analyzer.gui.v6.ui_dispatch import post_ui
 from laser_trim_analyzer.gui.v6.widgets import blocks
 
 
-def build_spec_save_data(model, linearity_spec_text, linearity_spec_pct,
-                         exclude_trim, exclude_ft) -> dict:
-    """Build a db.save_model_spec() data dict from raw field strings.
-
-    Converts the human exclude-point strings ('0-2, 48-50') to JSON storage via
-    human_to_exclude_json, and the % string to float. Empty fields become None.
-    """
-    def _f(v):
-        if v is None:
-            return None
-        v = v.strip()
-        if not v:
-            return None
-        try:
-            return float(v)
-        except ValueError:
-            return None
-
-    return {
-        "model": (model or "").strip(),
-        "linearity_spec_text": (linearity_spec_text or "").strip() or None,
-        "linearity_spec_pct": _f(linearity_spec_pct),
-        "exclude_points": human_to_exclude_json(exclude_trim or ""),
-        "exclude_points_ft": human_to_exclude_json(exclude_ft or ""),
-    }
-
-
-def _display_excludes(stored_json) -> str:
-    """Stored exclude JSON -> human display ('0-2, 48-50')."""
-    return format_exclude_points(parse_exclude_points(stored_json))
+_display_excludes = display_excludes
 
 
 def build_per_model_specs_section(parent, theme: ThemeManager, app) -> None:

@@ -4,10 +4,9 @@ Destructive operations go through the verified db.preview_cleanup / db.execute_c
 methods (never re-implemented here) and are gated behind a confirm dialog.
 """
 import threading
-from datetime import datetime
-from typing import Optional
-
 import customtkinter as ctk
+
+from laser_trim_analyzer.core.maintenance import build_cleanup_options  # noqa: F401  (one body, 2026-12-17)
 
 from laser_trim_analyzer.gui.v6.theme import ThemeManager
 from laser_trim_analyzer.gui.v6.ui_dispatch import post_ui
@@ -22,37 +21,6 @@ _CATEGORIES = [
     ("no_tracks", "No tracks", "delete_no_tracks"),
     ("misclassified_ft", "Misclassified Final-Test", "delete_misclassified_ft"),
 ]
-
-
-def build_cleanup_options(*, non_mps, before_date_enabled, date_str, suspect, unknown,
-                          error, no_tracks, misclassified_ft, mps_models) -> Optional[dict]:
-    """Build preview/execute_cleanup kwargs from UI state (pure port of V5
-    _get_cleanup_options). Returns None when nothing is selected, when 'non-MPS'
-    is checked but no MPS list is configured, or when the date is invalid."""
-    opts = {
-        "delete_non_mps": bool(non_mps),
-        "mps_models": None,
-        "delete_before_date": None,
-        "delete_suspect_quality": bool(suspect),
-        "delete_unknown": bool(unknown),
-        "delete_error_status": bool(error),
-        "delete_no_tracks": bool(no_tracks),
-        "delete_misclassified_ft": bool(misclassified_ft),
-    }
-    if non_mps:
-        opts["mps_models"] = list(mps_models or [])
-        if not opts["mps_models"]:
-            return None
-    if before_date_enabled:
-        try:
-            opts["delete_before_date"] = datetime.strptime((date_str or "").strip(), "%Y-%m-%d")
-        except ValueError:
-            return None
-    if not any([opts["delete_non_mps"], opts["delete_before_date"], opts["delete_suspect_quality"],
-                opts["delete_unknown"], opts["delete_error_status"], opts["delete_no_tracks"],
-                opts["delete_misclassified_ft"]]):
-        return None
-    return opts
 
 
 def build_database_cleanup_section(parent, theme: ThemeManager, app) -> None:
