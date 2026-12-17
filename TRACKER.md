@@ -1259,6 +1259,32 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         by charging every failed test), and a new check of the new Overview prices each half of
         its list in turn with invented prices (`tests/test_sweep_new_screens.py`). Twelve
         deliberate breaks of the rule, each in its own copy, are all caught.
+- [ ] **K7. One app, and the quality logs in it** (James at work, 2026-12-17, after opening the
+      new screens: "why do i have a button for classic screens, i thought we were updating the app,
+      i dont want 2 or 3 apps living inside each other?" · "what about my logs i thought we were
+      intoducing?" · "the logs all live in different places at work").
+      - [x] The classic Settings tools' logic moved out of the classic screens into core
+        (`core/backlog`, `core/maintenance`, `ml/drift_types.METRIC_GLOSS`), so both screens
+        call one body (`tests/test_one_body_for_settings.py`).
+      - [x] The quality logs are read: inspection reports, returns (RMA list), element turnback,
+        MRB — ONE FILE each, wherever it is kept (`config.quality_logs.paths`), into two tables
+        (`quality_log_rows`, `quality_log_files`). A log is read again only when its file changes;
+        a log that cannot be read keeps what was read before and the reason is stored and shown.
+        Nothing that names a customer, vendor or inspector, no PO number and no price is read in.
+        On the copies brought home 16 Dec all four read in 3.5 s and reproduce the trust check
+        of that day (element plate 7,548 lost of 13,967 checked, 1 Dec 2025 – 30 Nov 2026; returns
+        for a problem with the unit 311 of 590 units). Rules: stations in James's order; RMAs
+        never received are not counted (James, 12-15); a return counts only when it came back for
+        a problem with the unit (James, 12-15: a return is not a failure) — the split of the rest
+        into paperwork / customer side / not decided is MY reading of the log's own labels, shown
+        beside the count; the turnback log repeats the inspection reports' element rejects, so it
+        adds causes and element types, not counts (`tests/test_quality_logs.py`).
+      - [ ] New Settings with every classic tool; the classic-screens button gone.
+      - [ ] Process new files reads the changed logs after the folders.
+      - [ ] Overview: the line station by station (the logs beside trim and final test), yield
+        by laser month by month on the unit rule; a model's page: its inspections, MRB, returns.
+      - [ ] One launcher: `run_new.bat` / `launch_new.command`; the V5 screens and the classic
+        launchers retired. The V6 CODE stays only because the coworker's .exe is built from it.
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30
 

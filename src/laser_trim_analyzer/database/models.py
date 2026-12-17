@@ -754,6 +754,48 @@ class ModelProcessFacts(Base):
     computed_at = Column(DateTime, nullable=False)
 
 
+class QualityLogRow(Base):
+    """One row of one of the quality logs James keeps beside the test files (core/quality_logs):
+    inspection reports, returns, element turnback, MRB. A log's rows are REPLACED whole each time
+    its file is read again. Only what a loss count needs is kept -- never a customer, a vendor, an
+    inspector, a PO number or a price."""
+    __tablename__ = 'quality_log_rows'
+
+    id = Column(Integer, primary_key=True)
+    log = Column(String(16), nullable=False, index=True)        # inspection | returns | turnback | mrb
+    ref = Column(String(64))                                    # the log's own number (IR #, RA #)
+    day = Column(DateTime, index=True)
+    model_raw = Column(String(128))                             # as the log writes it
+    model = Column(String(64), index=True)                      # the model it is counted under
+    station = Column(String(24), nullable=False, index=True)
+    checked = Column(Integer)
+    lost = Column(Integer)
+    category = Column(String(128))                              # defect category / element type
+    cause = Column(Text)                                        # root cause / summary cause / condition
+    disposition = Column(String(64))
+    status = Column(String(64))
+    counted = Column(Boolean, nullable=False, default=True)
+    why_not = Column(String(64))                                # why a row is not counted, in words
+
+
+class QualityLogFile(Base):
+    """Which file each quality log was last read from, when, what came of it -- and the last
+    failure to read it, which the Settings row shows (a failure never reads as "no rows")."""
+    __tablename__ = 'quality_log_files'
+
+    log = Column(String(16), primary_key=True)
+    path = Column(Text, nullable=False)
+    size = Column(Integer)
+    mtime = Column(Float)
+    sheet = Column(String(64))
+    rows = Column(Integer, default=0)
+    counted = Column(Integer, default=0)
+    left_out = Column(SafeJSON)                                 # {why not: rows}
+    read_at = Column(DateTime)
+    error = Column(Text)
+    error_at = Column(DateTime)
+
+
 class QAAlert(Base):
     """
     Quality assurance alerts and maintenance notifications.

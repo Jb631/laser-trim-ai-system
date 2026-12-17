@@ -490,6 +490,12 @@ from laser_trim_analyzer.database.maintenance import MaintenanceMixin
 from laser_trim_analyzer.database.smoothness import SmoothnessMixin
 
 
+def _day_args(since: Optional[datetime], until: Optional[datetime]) -> dict:
+    """SQL arguments for a [since, until) day window, written the way SQLAlchemy stores a
+    DateTime ("2026-03-02 00:00:00.000000"), so text comparison orders them right."""
+    return {k: v.strftime("%Y-%m-%d %H:%M:%S.%f") for k, v in (("since", since), ("until", until)) if v is not None}
+
+
 class DatabaseManager(MigrationsMixin, SpecsMixin, FtMatchingMixin, MaintenanceMixin,
                       SmoothnessMixin):
     """
@@ -780,6 +786,92 @@ class DatabaseManager(MigrationsMixin, SpecsMixin, FtMatchingMixin, MaintenanceM
                 row.facts = clean(facts)
                 row.computed_at = now
         return len(findings)
+
+    # ---- quality logs (core/quality_logs) ----------------------------------------------------
+    def replace_quality_log(self, log: str, path: str, size: int, mtime: float, sheet: str,
+                            rows: list, left_out: dict) -> int:
+        """Replace everything read from one quality log, in one transaction, and note the read."""
+        from sqlalchemy import insert as _insert
+        from laser_trim_analyzer.database.models import QualityLogFile, QualityLogRow
+        fields = ("log", "ref", "day", "model_raw", "model", "station", "checked", "lost", "category",
+                  "cause", "disposition", "status", "counted", "why_not")
+        now = utc_now()
+        with self.session() as s:
+            s.query(QualityLogRow).filter(QualityLogRow.log == log).delete(synchronize_session=False)
+            if rows:
+                s.execute(_insert(QualityLogRow), [{f: getattr(r, f) for f in fields} for r in rows])
+            rec = s.get(QualityLogFile, log) or QualityLogFile(log=log)
+            rec.path, rec.size, rec.mtime, rec.sheet = path, size, mtime, sheet
+            rec.rows, rec.counted = len(rows), sum(1 for r in rows if r.counted)
+            rec.left_out = dict(left_out or {})
+            rec.read_at, rec.error, rec.error_at = now, None, None
+            s.add(rec)
+        return len(rows)
+
+    def note_quality_log_error(self, log: str, path: str, error: str) -> None:
+        """A log that could not be read: say so on its record and keep the rows read before."""
+        from laser_trim_analyzer.database.models import QualityLogFile
+        with self.session() as s:
+            rec = s.get(QualityLogFile, log)
+            if rec is None:
+                rec = QualityLogFile(log=log, path=path, rows=0, counted=0)
+                s.add(rec)
+            # rec.path stays the file the stored rows came from; the failure names the one tried.
+            rec.error = error if rec.path == path else f"{error} ({path})"
+            rec.error_at = utc_now()
+
+    def quality_log_files(self) -> dict:
+        """{log: what its file record says}, for every log ever chosen."""
+        from laser_trim_analyzer.database.models import QualityLogFile
+        with self.session() as s:
+            return {r.log: {"path": r.path, "size": r.size, "mtime": r.mtime, "sheet": r.sheet,
+                            "rows": r.rows or 0, "counted": r.counted or 0, "left_out": r.left_out or {},
+                            "read_at": r.read_at, "error": r.error, "error_at": r.error_at}
+                    for r in s.query(QualityLogFile).all()}
+
+    def forget_quality_log(self, log: str) -> int:
+        """Take one log out of the app: its rows and its record. The file is not touched."""
+        from laser_trim_analyzer.database.models import QualityLogFile, QualityLogRow
+        with self.session() as s:
+            n = s.query(QualityLogRow).filter(QualityLogRow.log == log).delete(synchronize_session=False)
+            s.query(QualityLogFile).filter(QualityLogFile.log == log).delete(synchronize_session=False)
+        return n
+
+    def quality_losses(self, since: Optional[datetime], until: Optional[datetime]) -> dict:
+        """{station: {model: [lost, checked]}} from the inspection reports and the returns, counted
+        rows only, dated in [since, until). The turnback and MRB logs are details, not stations.
+        Rows that name no model are under None: they are part of the station's total."""
+        from sqlalchemy import text as _text
+        sql = ("SELECT station, model, COALESCE(SUM(lost), 0), COALESCE(SUM(checked), 0) FROM quality_log_rows "
+               "WHERE counted = 1 AND log IN ('inspection', 'returns')"
+               + (" AND day >= :since" if since is not None else "")
+               + (" AND day < :until" if until is not None else "")
+               + " GROUP BY station, model")
+        args = _day_args(since, until)
+        out: dict = {}
+        with self.session() as s:
+            for station, model, lost, checked in s.execute(_text(sql), args):
+                out.setdefault(station, {})[model] = [int(lost), int(checked)]
+        return out
+
+    def quality_return_reasons(self, since: Optional[datetime], until: Optional[datetime]) -> dict:
+        """{why a return is not counted (None = counted): units}, returns dated in [since, until)."""
+        from sqlalchemy import text as _text
+        sql = ("SELECT why_not, COALESCE(SUM(lost), 0) FROM quality_log_rows WHERE log = 'returns'"
+               + (" AND day >= :since" if since is not None else "")
+               + (" AND day < :until" if until is not None else "") + " GROUP BY why_not")
+        with self.session() as s:
+            return {why: int(n) for why, n in s.execute(_text(sql), _day_args(since, until))}
+
+    def quality_rows_for_model(self, model: str) -> list:
+        """Every quality-log row counted under `model`, newest first, as plain dicts."""
+        from laser_trim_analyzer.database.models import QualityLogRow as Q
+        cols = ("log", "ref", "day", "model_raw", "station", "checked", "lost", "category", "cause",
+                "disposition", "status", "counted", "why_not")
+        with self.session() as s:
+            rows = s.query(*[getattr(Q, c) for c in cols]).filter(Q.model == model) \
+                .order_by(Q.day.is_(None), Q.day.desc(), Q.id).all()
+        return [dict(zip(cols, r)) for r in rows]
 
     def get_process_findings(self, model: Optional[str] = None) -> list:
         """Cached findings, ranked: recoverable units per year first, then by volume."""

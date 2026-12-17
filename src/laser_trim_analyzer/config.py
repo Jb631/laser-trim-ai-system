@@ -323,6 +323,17 @@ class IngestConfig:
         return True
 
 
+QUALITY_LOGS = ("inspection", "returns", "turnback", "mrb")     # core/quality_logs.LOGS
+
+
+@dataclass
+class QualityLogsConfig:
+    """Where each quality log is kept: ONE FILE per log (James, 2026-12-17: "the logs all live in
+    different places at work"). Plain strings, like the ingest folders, so a share path round-trips
+    unchanged. A log with no file chosen is simply not read."""
+    paths: Dict[str, str] = field(default_factory=dict)
+
+
 @dataclass
 class Config:
     """Main configuration container."""
@@ -333,6 +344,7 @@ class Config:
     models: ModelsConfig = field(default_factory=ModelsConfig)
     active_models: ActiveModelsConfig = field(default_factory=ActiveModelsConfig)
     ingest: IngestConfig = field(default_factory=IngestConfig)
+    quality_logs: QualityLogsConfig = field(default_factory=QualityLogsConfig)
 
     # Export settings
     export_path: Optional[str] = None
@@ -433,6 +445,14 @@ class Config:
                             if isinstance(f, str) and normalize_ingest_path(f)
                         ]
 
+                if "quality_logs" in data:
+                    raw = (data["quality_logs"] or {}).get("paths") \
+                        if isinstance(data["quality_logs"], dict) else None
+                    if isinstance(raw, dict):
+                        config.quality_logs.paths = {
+                            k: v.strip() for k, v in raw.items()
+                            if k in QUALITY_LOGS and isinstance(v, str) and v.strip()}
+
                 if "export_path" in data:
                     config.export_path = data["export_path"]
 
@@ -506,6 +526,9 @@ class Config:
             },
             "ingest": {
                 "folders": list(self.ingest.folders),
+            },
+            "quality_logs": {
+                "paths": {k: v for k, v in self.quality_logs.paths.items() if k in QUALITY_LOGS and v},
             },
             "export_path": self.export_path,
         }
