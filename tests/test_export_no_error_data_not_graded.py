@@ -1,29 +1,16 @@
-"""A V5 chart export never calls a track with no error data a linearity PASS
-(2026-09-25).
+"""A track with no error data is ungraded, never a linearity PASS (2026-09-25).
 
-`gui/pages/export.py::_export_single_chart` / `_export_multi_page_pdf`, and
-`gui/pages/analyze.py::_export_comprehensive_chart`, each "RECALCULATE fail
-points using actual spec limits" with their own copy of the same loop: start
-`actual_fail_count = 0`, and only add to it inside
-`if upper_limits and lower_limits and track.error_data:`. When a track has no
-`error_data` (blank measurement -- nothing was captured, or the sweep is
-empty), that `if` is never entered, so the accumulator stays at its initial
-0 -- and `corrected_values['linearity_pass'] = actual_fail_count == 0` reads
-True. A blank measurement is ungraded, never a pass (CLAUDE.md).
-
-The fix lifts the shared computation into `core.analyzer.
-linearity_verdict_from_limits`, which returns
-`{'fail_points': None, 'linearity_pass': None}` when there is nothing to
-grade, and teaches the two pages' `_plot_metrics_summary`/`_plot_status_display`
-(mirroring the UNTRIMMED / failed_processing branches already there, from the
-prior "never invents a verdict" fix) to render "NOT GRADED" / "No linearity
-data" for that sentinel, instead of feeding None into the PASS/WARNING/FAIL
-trichotomy.
+The V5 chart exports (gui/pages/export.py and analyze.py, removed with the V5 screens on
+2026-12-17) each counted fail points with their own copy of one loop that started at 0 and only
+added inside `if upper_limits and lower_limits and track.error_data:` -- so a track with no error
+data (a blank measurement) read as 0 fails, a PASS. The fix lifted the computation into
+`core.analyzer.linearity_verdict_from_limits`, which returns
+`{'fail_points': None, 'linearity_pass': None}` when there is nothing to grade. These tests pin
+that helper. A blank measurement is ungraded, never a pass (CLAUDE.md).
 """
 from datetime import datetime
 from pathlib import Path
 
-import pytest
 
 from laser_trim_analyzer.core.models import (
     AnalysisResult, AnalysisStatus, FileMetadata, RiskCategory, SystemType, TrackData,
@@ -89,22 +76,6 @@ def _graded_track(status, sigma_pass, linearity_pass, fail_points=0) -> TrackDat
     )
 
 
-def _wrap(track: TrackData, status: AnalysisStatus, serial: str) -> AnalysisResult:
-    return AnalysisResult(
-        metadata=FileMetadata(
-            filename=f"{serial}.xls",
-            file_path=Path(f"/fake/{serial}.xls"),
-            file_date=datetime(2026, 1, 1),
-            model=MODEL,
-            serial=serial,
-            system=SystemType.B,
-        ),
-        overall_status=status,
-        processing_time=0.1,
-        tracks=[track],
-    )
-
-
 # ---------------------------------------------------------------------------
 # the shared pure helper -- core.analyzer.linearity_verdict_from_limits
 # ---------------------------------------------------------------------------
@@ -167,135 +138,3 @@ def test_theory_and_slope_shift_errors_before_grading():
     )
     result = linearity_verdict_from_limits(track)
     assert result == {"fail_points": 0, "linearity_pass": True}
-
-
-# ---------------------------------------------------------------------------
-# _plot_metrics_summary / _plot_status_display -- the render-side decision
-# ---------------------------------------------------------------------------
-
-UNGRADED = {"fail_points": None, "linearity_pass": None}
-
-
-@pytest.mark.parametrize("page_module,page_class", [
-    ("laser_trim_analyzer.gui.pages.export", "ExportPage"),
-    ("laser_trim_analyzer.gui.pages.analyze", "AnalyzePage"),
-])
-def test_plot_status_display_no_error_data_is_not_graded(page_module, page_class):
-    import importlib
-    from matplotlib.figure import Figure
-    Page = getattr(importlib.import_module(page_module), page_class)
-
-    track = _no_error_data_track()
-    fig = Figure()
-    ax = fig.add_subplot(111)
-    Page._plot_status_display(None, ax, track, result=None, corrected_values=UNGRADED)
-
-    joined = "\n".join(t.get_text() for t in ax.texts)
-    assert "STATUS: PASS" not in joined, joined
-    assert "STATUS: FAIL" not in joined, joined
-    assert "STATUS: WARNING" not in joined, joined
-    assert "STATUS: NOT GRADED" in joined.upper(), joined
-
-
-@pytest.mark.parametrize("page_module,page_class", [
-    ("laser_trim_analyzer.gui.pages.export", "ExportPage"),
-    ("laser_trim_analyzer.gui.pages.analyze", "AnalyzePage"),
-])
-def test_plot_metrics_summary_no_error_data_is_not_graded(page_module, page_class):
-    import importlib
-    from matplotlib.figure import Figure
-    Page = getattr(importlib.import_module(page_module), page_class)
-
-    track = _no_error_data_track()
-    fig = Figure()
-    ax = fig.add_subplot(111)
-    Page._plot_metrics_summary(None, ax, track, corrected_values=UNGRADED)  # must not raise
-
-    joined = "\n".join(t.get_text() for t in ax.texts)
-    assert "Linearity Pass: " not in joined, joined
-    assert "not graded" in joined.lower(), joined
-
-
-@pytest.mark.parametrize("page_module,page_class", [
-    ("laser_trim_analyzer.gui.pages.export", "ExportPage"),
-    ("laser_trim_analyzer.gui.pages.analyze", "AnalyzePage"),
-])
-def test_plot_status_display_graded_tracks_are_unaffected(page_module, page_class):
-    """Regression guard either side of the new branch."""
-    import importlib
-    from matplotlib.figure import Figure
-    Page = getattr(importlib.import_module(page_module), page_class)
-
-    fail_cv = {"fail_points": 3, "linearity_pass": False}
-    fail_track = _graded_track(AnalysisStatus.FAIL, False, False, fail_points=3)
-    fig = Figure()
-    ax = fig.add_subplot(111)
-    Page._plot_status_display(None, ax, fail_track, result=None, corrected_values=fail_cv)
-    assert "STATUS: FAIL" in "\n".join(t.get_text() for t in ax.texts)
-
-    pass_cv = {"fail_points": 0, "linearity_pass": True}
-    pass_track = _graded_track(AnalysisStatus.PASS, True, True)
-    fig2 = Figure()
-    ax2 = fig2.add_subplot(111)
-    Page._plot_status_display(None, ax2, pass_track, result=None, corrected_values=pass_cv)
-    assert "STATUS: PASS" in "\n".join(t.get_text() for t in ax2.texts)
-
-
-# ---------------------------------------------------------------------------
-# the three named orchestrator functions -- the decision they actually draw
-# ---------------------------------------------------------------------------
-
-def _spy_page(Page):
-    """A bare instance (skips __init__ -- no Tk) with the two verdict-drawing
-    methods replaced by spies that record `corrected_values`, and the other
-    two (unrelated to this bug) stubbed to no-ops."""
-    seen = {}
-    page = object.__new__(Page)
-
-    def _metrics_spy(self, ax, track, corrected_values=None):
-        seen["metrics"] = corrected_values
-
-    def _status_spy(self, ax, track, result, corrected_values=None):
-        seen["status"] = corrected_values
-
-    Page._plot_metrics_summary = _metrics_spy
-    Page._plot_status_display = _status_spy
-    Page._plot_error_vs_position_export = lambda self, ax, track: None
-    Page._plot_unit_info = lambda self, ax, result, track: None
-    return page, seen
-
-
-def test_export_single_chart_no_error_data_draws_an_ungraded_verdict(tmp_path):
-    from laser_trim_analyzer.gui.pages.export import ExportPage
-    page, seen = _spy_page(ExportPage)
-    result = _wrap(_no_error_data_track(), AnalysisStatus.PASS, "ES-1")
-
-    ExportPage._export_single_chart(page, result, tmp_path / "out.png")
-
-    assert seen["metrics"] == UNGRADED, seen["metrics"]
-    assert seen["status"] == UNGRADED, seen["status"]
-
-
-def test_export_multi_page_pdf_no_error_data_draws_an_ungraded_verdict(tmp_path):
-    from laser_trim_analyzer.gui.pages.export import ExportPage
-    page, seen = _spy_page(ExportPage)
-    result = _wrap(_no_error_data_track(), AnalysisStatus.PASS, "ES-2")
-
-    ExportPage._export_multi_page_pdf(page, [result], tmp_path / "out.pdf")
-
-    assert seen["metrics"] == UNGRADED, seen["metrics"]
-    assert seen["status"] == UNGRADED, seen["status"]
-
-
-def test_analyze_export_comprehensive_chart_no_error_data_draws_an_ungraded_verdict(tmp_path):
-    import types
-    from laser_trim_analyzer.gui.pages.analyze import AnalyzePage
-    page, seen = _spy_page(AnalyzePage)
-    result = _wrap(_no_error_data_track(), AnalysisStatus.PASS, "ES-3")
-    page.current_result = result
-    page.track_selector = types.SimpleNamespace(get=lambda: "")   # no match -> tracks[0]
-
-    AnalyzePage._export_comprehensive_chart(page, str(tmp_path / "out.png"))
-
-    assert seen["metrics"] == UNGRADED, seen["metrics"]
-    assert seen["status"] == UNGRADED, seen["status"]

@@ -1,18 +1,12 @@
 """
-GUI modules for Laser Trim Analyzer v5.
+The app's screens.
 
-11 pages:
-- Dashboard: Overview, alerts, quick stats
-- Quality Health: Per-model quality status
-- Process: Import files, batch processing
-- Analyze: Single file, track compare, results
-- Final Test: FT comparison overlays
-- Smoothness: Output smoothness analysis
-- Trends: Model trends, drift, ML insights
-- Model Specs: Reference spec management
-- Export: Chart and data export
-- Scorecard: Per-model deep dive (hidden nav)
-- Settings: Configuration
+- qt/: the app (PySide6): Overview, Model, Findings, Process, Settings. `python -m src`.
+- v6/: the V6 screens (CustomTkinter), which the coworker's packaged .exe carries. `--v6`.
+- widgets/chart.py: the matplotlib chart the V6 unit chart draws with.
+
+The V5 screens (pages/, and the top-level app.py) were removed on 2026-12-17 (James: "i dont
+want 2 or 3 apps living inside each other"); they are in git history before that day.
 """
 
 __all__ = []

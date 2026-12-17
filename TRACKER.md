@@ -1306,8 +1306,13 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         `launch_v6.command` are gone; `scripts\build_exe.ps1` asks for `run_new.bat`'s .venv. A
         packaged build starts the V6 screens whatever it is asked -- it carries no Qt. `--v6` stays,
         with no launcher, for that build (`tests/test_spec3a_shell.py`).
-      - [ ] The V5 screens' code goes (nothing starts it now). The V6 CODE stays only because the
-        coworker's .exe is built from it.
+      - [x] The V5 screens' code is gone: `app.py`, `gui/pages/` (12 pages), and the drop-down
+        widget only they used -- about 18,000 lines, with the tests that drove only them. The V6
+        CODE stays only because the coworker's .exe is built from it. Two things only V5 offered
+        went with it, unreachable since V6 became the daily screens: the Dashboard's "Export
+        Summary" workbook and the Trends PDFs. Both rest on V5's FILE-level figures, not the unit
+        rule, so they were not carried over as they were; their library functions
+        (`export/excel.export_executive_summary`, `export/trends_pdf`) are left untouched.
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30
 

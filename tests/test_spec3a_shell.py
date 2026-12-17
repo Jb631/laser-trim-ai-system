@@ -884,10 +884,10 @@ def test_v6app_auto_train_off_does_not_offer(make_app):
 def test_main_v6_flag_uses_v6app(monkeypatch, tmp_path):
     import sys
     from unittest.mock import MagicMock
-    import laser_trim_analyzer.app as v5_mod
+    import laser_trim_analyzer.gui.qt.app as qt_app
     import laser_trim_analyzer.gui.v6.app as v6_mod
-    fake_v5, fake_v6 = MagicMock(), MagicMock()
-    monkeypatch.setattr(v5_mod, "LaserTrimApp", fake_v5)
+    fake_qt, fake_v6 = MagicMock(), MagicMock()
+    monkeypatch.setattr(qt_app, "run", fake_qt)
     monkeypatch.setattr(v6_mod, "V6App", fake_v6)
     monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer", "--v6"])
     from laser_trim_analyzer.config import Config
@@ -896,7 +896,7 @@ def test_main_v6_flag_uses_v6app(monkeypatch, tmp_path):
     monkeypatch.setattr(cmod, "get_config", lambda: cfg)
     from laser_trim_analyzer.__main__ import main
     main()
-    fake_v6.assert_called_once(); fake_v5.assert_not_called()
+    fake_v6.assert_called_once(); fake_qt.assert_not_called()
 
 
 def test_main_default_starts_the_new_screens(monkeypatch, tmp_path):

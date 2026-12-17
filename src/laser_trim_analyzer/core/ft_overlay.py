@@ -1,9 +1,9 @@
 """Trim vs Final-Test overlay: the linkage, the pairing, and the FT trace.
 
-The overlay is the last feature V5's Compare page had that V6 did not
-(gui/pages/compare.py, ~:798-946). The SEMANTICS live here so the V6 unit
-chart and its print document can draw it without either copying grading math
-into a widget or reaching back into a V5 page.
+The overlay is the last feature V5's Compare page had that V6 did not (V5's
+gui/pages/compare.py, removed with the V5 screens on 2026-12-17). The SEMANTICS
+live here so the V6 unit chart and its print document can draw it without
+copying grading math into a widget.
 
 Three things this module exists to get right:
 

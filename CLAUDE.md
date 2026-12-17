@@ -21,7 +21,7 @@
 **Laser Trim Analyzer v5** - Production quality analysis platform for potentiometer laser trim data.
 
 ### Key Features
-- **10 pages**: Dashboard, Process, Analyze, Compare, Trends, Quality Health, Scorecard, Smoothness, Specs, Settings
+- **5 pages** (`gui/qt`): Overview, Model, Findings, Process, Settings -- the one app since 2026-12-17
 - **Final Test support**: Parse and fuzzy-match post-assembly test files to trim data
 - **Operational intelligence**: Near-miss detection, cost impact analysis, linearity prioritization
 - **Cpk/Ppk** process capability per model
@@ -55,8 +55,7 @@ pip install -e .
 
 ```
 src/laser_trim_analyzer/
-├── __main__.py          # Entry point
-├── app.py               # Main application
+├── __main__.py          # Entry point (no flag = gui/qt; --v6 = the V6 screens)
 ├── config.py            # Configuration
 ├── core/
 │   ├── parser.py        # Trim file parser
@@ -68,12 +67,11 @@ src/laser_trim_analyzer/
 │   ├── manager.py       # Database operations
 │   └── models.py        # SQLAlchemy models
 ├── gui/
-│   ├── app.py           # GUI application
-│   ├── pages/           # Dashboard, Process, Analyze, Compare, Trends, Quality Health, Scorecard, Smoothness, Specs, Settings
-│   ├── widgets/chart.py # Chart widget
-│   ├── v6/              # The V6 (CustomTkinter) screens -- also what the coworker's .exe carries
-│   └── qt/              # The NEW screens (PySide6): *_data.py are pure Python (no Qt) and hold
-│                        #   every figure; *_page.py only draw them. Never in a packaged build.
+│   ├── qt/              # THE APP (PySide6): *_data.py are pure Python (no Qt) and hold every
+│   │                    #   figure; *_page.py only draw them. Never in a packaged build.
+│   ├── v6/              # The V6 (CustomTkinter) screens -- what the coworker's .exe carries
+│   └── widgets/chart.py # The matplotlib chart V6's unit chart draws with
+│                        # (the V5 screens, gui/pages + app.py, were removed 2026-12-17)
 ├── ml/
 │   ├── predictor.py           # Per-model failure prediction
 │   ├── threshold_optimizer.py # Per-model threshold optimization
@@ -205,16 +203,20 @@ green once). New features get a sweep entry in the same commit.
 ### V5 — Released (tag `v5.0.0`, 2026-04-16)
 `pyproject.toml` is at `version = "5.0.0"`. Main has continued past the tag with bugfixes, drift-tab redesign, and Trends consolidation work.
 
+**One app (K7, 2026-12-17):** `python -m src` IS the new screens; the V5 screens and the classic
+launchers are gone ("i dont want 2 or 3 apps living inside each other"). Settings carries every
+classic tool, and the quality logs are read in (one file each, `core/quality_logs`). The V6 code
+stays only because the coworker's .exe is built from it (`--v6`, no launcher).
+
 **The new screens (K5, 2026-12-16):** `gui/qt` — Overview, Model, Findings, Process, Settings in
-PySide6, on the same rules and the same database as V6 (`python -m src --qt`). Rules that came with
+PySide6, on the same rules and the same database as V6 (`python -m src`). Rules that came with
 them: a page's figures live in a pure-Python data layer (`model_data.py`, `overview_data.py` — no
 Qt, tested without a window); slow work runs on a thread and comes back through a queued Qt signal
 (`app._Bridge`), never touching a widget from the worker; tests drive the pages with
 `QT_QPA_PLATFORM=offscreen` (no window, no focus steal); the packaged .exe does not carry them
-(`selfcheck.NOT_IN_A_BUILD`). Maintenance settings (specs, training, thresholds, backlog, clean-up)
-stay on the V6 screens, which the new Settings page opens.
+(`selfcheck.NOT_IN_A_BUILD`). Since K7 their Settings carries the maintenance tools too.
 
-**Before that:** V6 is feature-complete per the 2026-08-29 app-shape spec (FOCUS · INVESTIGATE stats table · HOME/shell, all shipped) — see `BRING_TO_WORK.md`. The trim-vs-FT overlay is in V6 (2026-08-31) and Fix Missing Tracks lives in V6 Settings, so V5 no longer holds anything V6 lacks; it stays launchable as fallback until James retires it explicitly. Remaining: work-machine data scripts per BRING_TO_WORK. (LTS3 validation is DONE — 547 real System C files processed through 2026-08-19 with 0 errors; verified 2026-09-18.) Older plans live in git history at `4c6ebd8` under `archive/completed_docs/`.
+**Before that:** V6 is feature-complete per the 2026-08-29 app-shape spec (FOCUS · INVESTIGATE stats table · HOME/shell, all shipped) — see `BRING_TO_WORK.md`. The trim-vs-FT overlay is in V6 (2026-08-31) and Fix Missing Tracks lives in V6 Settings, so V5 no longer held anything V6 lacked; James retired it on 2026-12-17 (K7) and its code is gone. Remaining: work-machine data scripts per BRING_TO_WORK. (LTS3 validation is DONE — 547 real System C files processed through 2026-08-19 with 0 errors; verified 2026-09-18.) Older plans live in git history at `4c6ebd8` under `archive/completed_docs/`.
 
 ### V4 Upgrade — Operational Analytics & Data Quality — **COMPLETE**
 **Plan/Tracker:** `git show 4c6ebd8:archive/completed_docs/UPGRADE_PLAN_V4.md` (and `UPGRADE_TRACKER.md`)

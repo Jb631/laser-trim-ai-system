@@ -163,9 +163,7 @@ def linearity_verdict_from_limits(track: TrackData) -> Dict[str, Optional[Any]]:
     """Recount fail points against a track's OWN per-point spec limits, and
     say whether it passes -- the computation three V5 chart exports each
     carried their own copy of ("RECALCULATE fail points using actual spec
-    limits"): `gui/pages/export.py::_export_single_chart` /
-    `_export_multi_page_pdf`, and `gui/pages/analyze.py
-    ::_export_comprehensive_chart`.
+    limits"; the V5 screens, removed 2026-12-17).
 
     The stored `linearity_fail_points`/`linearity_pass` may have been graded
     against a flat scalar spec, so this re-shifts the measured errors by the

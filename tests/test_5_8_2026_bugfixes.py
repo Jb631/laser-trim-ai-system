@@ -1,11 +1,9 @@
-"""Verification tests for the four bug fixes from the 2026-05-08 work-day report.
+"""Verification tests for bug fixes from the 2026-05-08 work-day report.
 
 Each test maps to one issue from "Work Files/5-8-2026/app errors.txt":
   #1 export crash from defer() misuse  → light_load query path
-  #2 FT compare track A/B mislink       → _pair_tracks helper
-  #4 excluded points appear "not applied" on later files
-                                         → analyze page passes ALL excluded
-                                           indices (not just failing ones)
+  (#2 and #4 were fixes to the V5 Compare and Analyze pages, removed with the
+   V5 screens on 2026-12-17.)
   #5 chart axis stretches to include excluded outlier
                                          → chart constrains ylim to the
                                            non-excluded data range
@@ -121,73 +119,6 @@ def test_get_historical_data_light_load_returns_rows(tmp_path):
     track = rows[0].tracks[0]
     assert track.sigma_gradient == 0.012
     assert track.linearity_spec == 0.01
-
-
-# ---------------------------------------------------------------------------
-# #2: track-pairing helper bridges trim and FT track-id naming conventions.
-# ---------------------------------------------------------------------------
-def test_pair_tracks_pairs_track_b_trim_with_ft_track_b():
-    """The 6607 case from the user report: trim file is single-track 'Track B'
-    (System B newer naming), FT file has both 'A' and 'B' sheets. Pre-fix
-    code took ft_tracks[0] which is 'A' — pairing trim-B against FT-A.
-    """
-    from laser_trim_analyzer.gui.pages.compare import _pair_tracks
-
-    trim_tracks = [{"track_id": "Track B", "errors": [1, 2, 3]}]
-    ft_tracks = [
-        {"track_id": "A", "errors": [9, 9, 9]},
-        {"track_id": "B", "errors": [1, 2, 3]},
-    ]
-    trim, ft = _pair_tracks(trim_tracks, ft_tracks)
-    assert trim["track_id"] == "Track B"
-    assert ft["track_id"] == "B"
-
-
-def test_pair_tracks_maps_trk1_to_a():
-    from laser_trim_analyzer.gui.pages.compare import _pair_tracks
-
-    trim_tracks = [{"track_id": "TRK1"}]
-    ft_tracks = [{"track_id": "B"}, {"track_id": "A"}]
-    _, ft = _pair_tracks(trim_tracks, ft_tracks)
-    assert ft["track_id"] == "A"
-
-
-def test_pair_tracks_legacy_default_falls_back_to_first_ft():
-    from laser_trim_analyzer.gui.pages.compare import _pair_tracks
-
-    trim_tracks = [{"track_id": "default"}]
-    ft_tracks = [{"track_id": "default"}]
-    trim, ft = _pair_tracks(trim_tracks, ft_tracks)
-    assert trim["track_id"] == "default"
-    assert ft["track_id"] == "default"
-
-
-def test_pair_tracks_handles_empty_sides():
-    from laser_trim_analyzer.gui.pages.compare import _pair_tracks
-
-    assert _pair_tracks([], []) == (None, None)
-    trim_only = [{"track_id": "Track A"}]
-    assert _pair_tracks(trim_only, []) == (trim_only[0], None)
-    ft_only = [{"track_id": "A"}]
-    assert _pair_tracks([], ft_only) == (None, ft_only[0])
-
-
-# ---------------------------------------------------------------------------
-# #4: analyze page passes ALL excluded indices to chart, not just failing ones.
-# This is verified by reading the modified file — the test guards against
-# regression to the old `excluded_fail_indices` filter.
-# ---------------------------------------------------------------------------
-def test_analyze_passes_all_excluded_indices_not_just_failing():
-    src = Path(__file__).resolve().parents[1] / "src" / "laser_trim_analyzer" / "gui" / "pages" / "analyze.py"
-    text = src.read_text()
-    # The bug was: `excluded_points=excluded_fail_indices` — filtering the
-    # excluded markers down to the failing-and-excluded subset.
-    assert "excluded_points=excluded_fail_indices" not in text, (
-        "regression: chart only receives the failing subset of excluded "
-        "indices — passing-and-excluded points won't show their marker"
-    )
-    # Fix: pass the full sorted set.
-    assert "excluded_points=sorted(excluded_indices)" in text
 
 
 # ---------------------------------------------------------------------------
