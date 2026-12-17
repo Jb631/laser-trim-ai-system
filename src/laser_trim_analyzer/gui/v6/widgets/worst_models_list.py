@@ -1,4 +1,4 @@
-"""Company trends — WorstModelsList: ranked, clickable model rows (model/units/trim%/FT%)."""
+"""Company trends — WorstModelsList: ranked, clickable model rows (model/units/final yield/FT%)."""
 from typing import Callable, List, Optional
 
 import customtkinter as ctk
@@ -37,9 +37,12 @@ class WorstModelsList(ctk.CTkFrame):
         # old fixed guess (1200) clipped this line once it grew past a
         # 'overkill'/'escapes' explanation.
         self._gloss = ctk.CTkLabel(self, text=(
-            "Readout = Trim % (linearity yield) in the window, worst first. Gap = Trim − FT "
+            "Readout = final trim yield per unit in the window (a unit counts once, however many "
+            "times it was trimmed; every section's last trim must pass linearity), worst first. "
+            "First-pass = the same units on their first trim. Gap = final trim yield − final test "
             "in points; tagged 'overkill' when trim grades worse than final test by 15+ points "
-            "(rejecting good product), 'escapes' the other way (worse). Models with ≥5 units."),
+            "(rejecting good product), 'escapes' the other way (worse). Models with ≥5 units; "
+            "suspect files left out."),
                                    font=t.font(t.SIZE_CAPTION), text_color=t.TEXT_SECONDARY,
                                    anchor="w", justify="left")
         self._gloss.pack(side="top", fill="x", pady=(0, t.SPACE_SM))
@@ -76,13 +79,17 @@ class WorstModelsList(ctk.CTkFrame):
 
     def _build_row(self, row: dict) -> ctk.CTkFrame:
         """blocks.row: model (mono) . statement and tags . readout (mono, right) --
-        the readout is Trim % (what this list ranks by); the statement carries
-        units and FT %; a big gap earns a plain-word tag instead of colour."""
+        the readout is the final trim yield per unit (what this list ranks by, under the
+        row's `trim_rate` key); the statement carries units, first-pass and FT %; a big
+        gap earns a plain-word tag instead of colour."""
         t = self.theme
         gap = None
         if row.get("trim_rate") is not None and row.get("ft_rate") is not None:
             gap = row["trim_rate"] - row["ft_rate"]
-        statement = f"{row.get('units', 0)} units · final test {_pct(row.get('ft_rate'))}"
+        statement = f"{row.get('units', 0)} units"
+        if row.get("first_pass_yield") is not None:
+            statement += f" · first-pass {_pct(row['first_pass_yield'])}"
+        statement += f" · final test {_pct(row.get('ft_rate'))}"
         if gap is not None:
             statement += f" · gap {gap:+.0f} pts"
         tags = []

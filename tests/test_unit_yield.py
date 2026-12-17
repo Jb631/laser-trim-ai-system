@@ -326,3 +326,141 @@ class TestGetUnitYieldTrend:
         assert r["total_units"] == 3   # units 3, 4, 5 (TEST excluded)
         assert r["passed_units"] == 2  # units 3 and 5 pass
         assert r["yield_pct"] == pytest.approx(66.6667, rel=1e-3)
+
+
+# ---- ONE per-unit yield rule (2026-12-15) ------------------------------------------------------
+# Until now three places answered "what is this model's yield" three ways: the Model page's
+# first-pass -> final line counted files marked suspect, the Dashboard's worst-models list counted
+# FILES (a unit trimmed three times was three "units"), and the Overview left suspect files out.
+# These pin the one rule: unit = model + shop number + day, a suspect or future-dated file is left
+# out AND counted, and every place that shows a per-unit yield reads the same grouping.
+
+class TestOneUnitYieldRule:
+    DAY = datetime(2026, 5, 5)
+
+    def _db(self, tmp_path):
+        from laser_trim_analyzer.database.manager import DatabaseManager
+        return DatabaseManager(tmp_path / "one_rule.db")
+
+    def _add(self, db, model, shop, status, *, at="8-00 AM", day=None, section="",
+             suspect=False):
+        """One trim file. `shop` is the shop number; a repeat of (model, shop, day, section) is a
+        re-trim of the same unit, ordered by the time in the file's name."""
+        from laser_trim_analyzer.database.models import (
+            AnalysisResult as DBAR, StatusType, SystemType)
+        day = day or self.DAY
+        self._n = getattr(self, "_n", 0) + 1
+        serial = f"{shop}{section}"
+        with db.session() as s:
+            s.add(DBAR(
+                filename=f"{model}_{serial}_TEST DATA_{day.month}-{day.day}-{day.year}_{at}.xls",
+                file_path=f"/f/{self._n}", file_hash=f"h{self._n}".ljust(64, "0"),
+                model=model, serial=serial, system=SystemType.A, file_date=day, timestamp=day,
+                overall_status=getattr(StatusType, status), has_multi_tracks=False,
+                processing_time=0.1, unit_id=f"{model}/{shop}/{day:%Y-%m-%d}",
+                data_quality="suspect" if suspect else None))
+            s.commit()
+
+    def test_a_suspect_file_is_left_out_and_counted(self, tmp_path):
+        from laser_trim_analyzer.core.yield_stats import compute_unit_yield
+        db = self._db(tmp_path)
+        self._add(db, "M", 1, "PASS")
+        self._add(db, "M", 2, "FAIL", suspect=True)      # an impossible reading, not a failed unit
+        u = compute_unit_yield(db, None, model="M")
+        assert u["gradeable_units"] == 1
+        assert u["final_yield"] == pytest.approx(100.0)
+        assert u["suspect_files"] == 1                    # left out, and said so
+
+    def test_a_file_dated_more_than_a_day_ahead_is_left_out_and_counted(self, tmp_path):
+        from laser_trim_analyzer.core.yield_stats import compute_unit_yield
+        db = self._db(tmp_path)
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        self._add(db, "M", 1, "PASS", day=today)
+        self._add(db, "M", 2, "FAIL", day=today + timedelta(days=30))   # a mistyped filename date
+        u = compute_unit_yield(db, None, model="M")
+        assert u["gradeable_units"] == 1
+        assert u["final_yield"] == pytest.approx(100.0)
+        assert u["future_dated_files"] == 1
+
+    def test_the_worst_models_list_counts_units_not_files(self, tmp_path):
+        from laser_trim_analyzer.core.yield_stats import worst_models_by_yield
+        db = self._db(tmp_path)
+        for shop in range(1, 6):                          # 5 units, each failed then re-trimmed in
+            self._add(db, "RETRIM", shop, "FAIL", at="8-00 AM")
+            self._add(db, "RETRIM", shop, "PASS", at="9-00 AM")
+        for shop in range(1, 6):                          # 5 units, one of them never recovered
+            self._add(db, "SOLID", shop, "FAIL" if shop == 1 else "PASS")
+        rows, total = worst_models_by_yield(db, None, min_units=5, limit=10)
+        by = {r["model"]: r for r in rows}
+        assert total == 2
+        assert by["RETRIM"]["units"] == 5                 # ten files, five units
+        assert by["RETRIM"]["first_pass_yield"] == pytest.approx(0.0)
+        assert by["RETRIM"]["final_yield"] == pytest.approx(100.0)
+        assert by["SOLID"]["final_yield"] == pytest.approx(80.0)
+        assert [r["model"] for r in rows] == ["SOLID", "RETRIM"]   # worst FINAL yield first
+
+    def test_a_model_with_many_files_but_few_units_is_not_ranked(self, tmp_path):
+        from laser_trim_analyzer.core.yield_stats import worst_models_by_yield
+        db = self._db(tmp_path)
+        for shop in (1, 2):                               # 2 units, 6 files
+            for at in ("8-00 AM", "9-00 AM", "10-00 AM"):
+                self._add(db, "FEW", shop, "FAIL", at=at)
+        rows, total = worst_models_by_yield(db, None, min_units=5, limit=10)
+        assert rows == [] and total == 0
+
+    def test_the_worst_list_and_the_model_line_say_the_same_number(self, tmp_path):
+        from laser_trim_analyzer.core.yield_stats import compute_unit_yield, worst_models_by_yield
+        db = self._db(tmp_path)
+        for shop in range(1, 7):
+            self._add(db, "A", shop, "PASS" if shop % 2 else "FAIL", section="P")
+            self._add(db, "A", shop, "PASS", section="R")             # two sections, one unit
+        self._add(db, "A", 3, "FAIL", at="9-00 AM", section="P")      # a re-trim that failed
+        self._add(db, "A", 9, "FAIL", suspect=True)                   # left out of both
+        for shop in range(1, 6):
+            self._add(db, "B", shop, "WARNING")
+        rows, _ = worst_models_by_yield(db, None, min_units=5, limit=10)
+        assert {r["model"] for r in rows} == {"A", "B"}
+        for r in rows:
+            u = compute_unit_yield(db, None, model=r["model"])
+            assert r["units"] == u["gradeable_units"]
+            assert r["first_pass_yield"] == pytest.approx(u["first_pass_yield"])
+            assert r["final_yield"] == pytest.approx(u["final_yield"])
+        assert {r["model"]: r["units"] for r in rows} == {"A": 6, "B": 5}
+
+    def test_the_monthly_cohorts_follow_the_same_rule(self, tmp_path):
+        from laser_trim_analyzer.core.yield_stats import compute_unit_yield_monthly
+        db = self._db(tmp_path)
+        self._add(db, "M", 1, "PASS")
+        self._add(db, "M", 2, "FAIL", suspect=True)
+        months = compute_unit_yield_monthly(db, "M")
+        assert months["2026-05"]["units"] == 1
+        assert months["2026-05"]["final_yield"] == pytest.approx(100.0)
+
+    def test_a_window_keeps_the_unit_started_inside_it_and_drops_the_one_before(self, tmp_path):
+        """The window is a COHORT: a unit belongs to it when its first trim falls inside. Guards the
+        date filter that spares loading the whole history for a 90-day question."""
+        from laser_trim_analyzer.core.yield_stats import compute_unit_yield
+        db = self._db(tmp_path)
+        cutoff = datetime(2026, 5, 5, 12, 0)
+        self._add(db, "M", 1, "FAIL", day=datetime(2026, 5, 3))                 # two days before
+        self._add(db, "M", 2, "FAIL", day=datetime(2026, 5, 4))                 # the day before
+        self._add(db, "M", 3, "FAIL", at="8-00 AM")                             # that morning
+        self._add(db, "M", 3, "PASS", at="1-00 PM")                             # ...re-trimmed after
+        self._add(db, "M", 4, "PASS", at="1-30 PM")                             # inside
+        self._add(db, "M", 5, "PASS", day=datetime(2026, 5, 6))                 # inside
+        u = compute_unit_yield(db, cutoff, model="M")
+        assert u["gradeable_units"] == 2                  # units 4 and 5; unit 3 began before noon
+        assert u["final_yield"] == pytest.approx(100.0)
+
+    @pytest.mark.parametrize("u,expected", [
+        ({"suspect_files": 0, "future_dated_files": 0}, ""),
+        ({}, ""),
+        ({"suspect_files": 1, "future_dated_files": 0}, "1 suspect file left out"),
+        ({"suspect_files": 17, "future_dated_files": 0}, "17 suspect files left out"),
+        ({"suspect_files": 0, "future_dated_files": 2}, "2 future-dated files left out"),
+        ({"suspect_files": 3, "future_dated_files": 1},
+         "3 suspect files and 1 future-dated file left out"),
+    ])
+    def test_what_was_left_out_is_said_in_words(self, u, expected):
+        from laser_trim_analyzer.core.yield_stats import left_out_note
+        assert left_out_note(u) == expected

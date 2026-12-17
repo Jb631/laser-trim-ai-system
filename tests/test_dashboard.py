@@ -18,11 +18,15 @@ def _uid() -> int:
 
 
 def _add_ar(s, model, status, when):
+    """One trim file that is one UNIT of its own: its own shop number, so its own unit id (model +
+    shop number + day, as the app writes it). The worst-models list counts units, not files
+    (2026-12-15) -- a seeded file with no shop number would be in no unit and so in no list."""
     u = _uid()
     s.add(DBAR(filename=f"{model}-{status.name}-{u}.xls",
                file_path="/f/x.xls", file_hash=f"har{u}",
-               model=model, serial=f"sn{u}", system=SystemType.A, file_date=when, timestamp=when,
-               overall_status=status, has_multi_tracks=False, processing_time=0.1))
+               model=model, serial=str(u), system=SystemType.A, file_date=when, timestamp=when,
+               overall_status=status, has_multi_tracks=False, processing_time=0.1,
+               unit_id=f"{model}/{u}/{when:%Y-%m-%d}"))
 
 
 def _add_ft(s, model, status, when):
@@ -256,7 +260,7 @@ def test_worst_models_list_row_draws_model_statement_readout(tk_root):
     w.set_rows([{"model": "OVERKILL", "units": 10, "trim_rate": 40.0, "ft_rate": 90.0}], total=1)
     texts = _labels_text(w._row_widgets[0])
     assert "OVERKILL" in texts                     # model
-    assert "40%" in texts                           # readout: the trim_rate this list ranks by
+    assert "40%" in texts                           # readout: the final yield this list ranks by
     assert "overkill" in texts                      # gap = 40 - 90 = -50, tagged (not just coloured)
 
 

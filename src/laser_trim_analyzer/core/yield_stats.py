@@ -8,11 +8,18 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
+from laser_trim_analyzer.core.model_stats import _status_name, is_lin_passing
+
 # overall_status (StatusType) name -> yield bucket.
 _BUCKET = {
     "PASS": "passed", "WARNING": "warnings", "FAIL": "failed",
     "ERROR": "errors", "PROCESSING_FAILED": "errors", "UNTRIMMED": "untrimmed",
 }
+
+
+# A trim file that carries a linearity verdict. UNTRIMMED (a sweep before the laser ran) and a
+# file that failed to read carry none, so they are never an "attempt".
+_GRADED = ("PASS", "WARNING", "FAIL")
 
 
 def _bucket(status) -> str:
@@ -73,54 +80,6 @@ def compute_yield(db, model_cls, cutoff: Optional[datetime]) -> dict:
             "trend": trend, "future_dated": future_dated}
 
 
-def worst_models_by_yield(db, cutoff: Optional[datetime], min_units: int = 5, limit: int = 10):
-    """Rank models by trim yield (worst first) over the window.
-
-    'units' = gradeable trim records (pass+warning+fail) for the model; only models
-    with units >= min_units are ranked (so a 1-unit 0% model can't dominate). Each
-    row: {model, units, trim_rate, ft_rate}. trim_rate/ft_rate are % or None.
-    Returns (rows[:limit], total_qualifying) so the caller can disclose the cap.
-    """
-    from laser_trim_analyzer.database.models import (
-        AnalysisResult as DBAR, FinalTestResult as DBFT)
-
-    def _by_model(model_cls):
-        acc: dict = {}
-        with db.session() as s:
-            q = s.query(model_cls.model, model_cls.overall_status)
-            if cutoff is not None:
-                q = q.filter(model_cls.file_date >= cutoff)
-            rows = q.all()
-        for model, status in rows:
-            if not model:
-                continue
-            b = _bucket(status)
-            if b not in ("passed", "warnings", "failed"):
-                continue
-            slot = acc.setdefault(model, [0, 0])   # [gradeable, accepted]
-            slot[0] += 1
-            if b in ("passed", "warnings"):
-                # Customer basis: WARNING = linearity-accepted, sigma-watch only.
-                slot[1] += 1
-        return acc
-
-    trim = _by_model(DBAR)
-    ft = _by_model(DBFT)
-
-    rows = []
-    for model, (gradeable, accepted) in trim.items():
-        if gradeable < min_units:
-            continue
-        ftv = ft.get(model)
-        rows.append({
-            "model": model,
-            "units": gradeable,
-            "trim_rate": (accepted / gradeable * 100.0) if gradeable else None,
-            "ft_rate": (ftv[1] / ftv[0] * 100.0) if ftv and ftv[0] else None,
-        })
-    rows.sort(key=lambda r: (r["trim_rate"] is None, r["trim_rate"] if r["trim_rate"] is not None else 0.0))
-    return rows[:limit], len(rows)
-
 _SECTION_RE = re.compile(r"^(.*?)_?te?st[ _]?data", re.IGNORECASE)
 _FILETIME_RE = re.compile(
     r"(\d{1,2})-(\d{1,2})-(\d{4})_(\d{1,2})-(\d{2})\s?(AM|PM)", re.IGNORECASE)
@@ -152,78 +111,136 @@ def _attempt_time(filename: str, file_date, row_id):
     return (file_date or datetime.min, row_id)
 
 
-def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = None) -> dict:
-    """UNIT-basis yield: first-pass, final, and rework — the numbers the
-    attempt-basis yield hides (QA audit, 2026-07-13).
+# ---- ONE per-unit yield rule ------------------------------------------------------------------
+# Every per-unit yield the app shows reads the grouping below: the Dashboard's unit line and its
+# worst-models list, the Model page's "first-pass -> final" clause, the export's monthly cohorts.
+# Until 2026-12-15 they did not: the worst-models list counted FILES (a unit trimmed three times was
+# three "units": 6607 read 59% where its units were 39%), and this module counted files marked
+# suspect that the Overview leaves out (8340: 83 units at 55% final against 63 units at 73%).
 
-    Identity (the tested unit-id rule): unit_id = model + shop number + DAY.
-    Within a unit, rows group into SECTIONS via serial + filename section
-    marker (see _section_of): 1P/1R, _TA_/_TB_, primary/REDUNDANT are
-    parallel elements of one unit; repeats within a section are RETRIMS.
-    Zero-tolerance rollup, same as tracks: a unit is accepted only when
-    EVERY section is accepted.
+def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] = None):
+    """Trim files grouped into units, then sections, then attempts in the order they were made.
+
+    Identity (the tested unit-id rule): unit_id = model + shop number + DAY. Within a unit, rows
+    group into SECTIONS via serial + filename section marker (see _section_of): 1P/1R, _TA_/_TB_,
+    primary/REDUNDANT are parallel elements of one unit; repeats within a section are RE-TRIMS.
+
+    Which files count is the Overview's rule (gui/v6/overview_data._trim_filters): not dated more
+    than a day ahead of now (core/activity.trusted_until -- a mistyped filename date), and not
+    marked suspect (an impossible reading is not a failed unit). What is left out is COUNTED.
+
+    Returns (by_unit, left_out):
+      by_unit  = {(model, unit_id): {section: [(attempt_time, STATUS), ...]}}
+      left_out = {"no_unit_id": n, "suspect": n, "future_dated": n} -- files inside the window.
+
+    `cutoff` only spares loading history that no window can use (the whole table is 100,000+ rows;
+    a 90-day question needs a few thousand). A unit is one day's work, so every file of a unit that
+    can belong to the window is dated on or after the day before the cutoff. Whether a unit BELONGS
+    to the window is still decided by the caller, on the unit's first attempt (_first_seen).
+    """
+    from laser_trim_analyzer.core.activity import trusted_until
+    from laser_trim_analyzer.database.models import AnalysisResult as DBAR
+
+    horizon = trusted_until()
+    with db.session() as s:
+        q = s.query(DBAR.model, DBAR.unit_id, DBAR.serial, DBAR.file_date,
+                    DBAR.overall_status, DBAR.id, DBAR.filename, DBAR.data_quality)
+        if model is not None:
+            q = q.filter(DBAR.model == model)
+        if cutoff is not None:
+            since = (cutoff - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            q = q.filter(DBAR.file_date >= since)
+        rows = q.all()
+
+    left_out = {"no_unit_id": 0, "suspect": 0, "future_dated": 0}
+    by_unit: dict = {}
+    for mdl, uid, serial, fdate, status, rid, fname, quality in rows:
+        when = _attempt_time(fname, fdate, rid)
+        if fdate is not None and fdate > horizon:
+            reason = "future_dated"
+        elif quality == "suspect":
+            reason = "suspect"
+        elif not uid:
+            reason = "no_unit_id"        # no shop number in the serial, or no model / date
+        else:
+            reason = None
+        if reason is not None:
+            if cutoff is None or when[0] >= cutoff:
+                left_out[reason] += 1
+            continue
+        by_unit.setdefault((mdl, uid), {}).setdefault(_section_of(fname, serial), []).append(
+            (when, _status_name(status)))
+    return by_unit, left_out
+
+
+def _first_seen(sections: dict) -> datetime:
+    """When a unit's first attempt was made, whatever it was -- the unit's place in time."""
+    return min(a[0][0] for grp in sections.values() for a in grp)
+
+
+def _unit_outcome(sections: dict) -> Optional[dict]:
+    """One unit's result, zero-tolerance like its tracks: accepted only when EVERY section is.
+
+    first_ok = every section's FIRST graded attempt was linearity-accepted (PASS or WARNING);
+    final_ok = every section's LAST one was. attempts / sections count graded attempts only, so
+    reworked is "some section needed more than one trim". None when nothing in the unit was graded
+    (only untrimmed sweeps, or files that failed to read): such a unit is outside yield.
+    """
+    first, last, attempts = [], [], 0
+    for grp in sections.values():
+        graded = sorted((a for a in grp if a[1] in _GRADED), key=lambda a: a[0])
+        if not graded:
+            continue
+        attempts += len(graded)
+        first.append(graded[0][1])
+        last.append(graded[-1][1])
+    if not first:
+        return None
+    return {"first_ok": all(is_lin_passing(st) for st in first),
+            "final_ok": all(is_lin_passing(st) for st in last),
+            "attempts": attempts, "sections": len(first), "reworked": attempts > len(first)}
+
+
+def left_out_note(u: Optional[dict]) -> str:
+    """What a per-unit yield left out, in words -- "" when nothing was. One wording for the
+    Dashboard's unit line and the Model page's clause, so neither can leave it unsaid."""
+    u = u or {}
+    parts = []
+    for key, word in (("suspect_files", "suspect"), ("future_dated_files", "future-dated")):
+        n = int(u.get(key) or 0)
+        if n:
+            parts.append(f"{n} {word} file{'' if n == 1 else 's'}")
+    return (" and ".join(parts) + " left out") if parts else ""
+
+
+def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = None) -> dict:
+    """UNIT-basis yield: first-pass, final, and rework -- the numbers the attempt-basis yield
+    hides (QA audit, 2026-07-13). Units, sections and which files count: _unit_attempts.
 
     * first_pass_yield: all sections' FIRST attempts linearity-accepted.
     * final_yield:      all sections' LAST attempts linearity-accepted.
-    * attempts_per_section: 1.00 = first-time-right (immune to dual-element
-      inflation).
+    * attempts_per_section: 1.00 = first-time-right (immune to dual-element inflation).
     * rework_units: units where ANY section needed >1 attempt.
-    Cohort = units whose first attempt falls in the window. Attempt order
-    inside a day comes from the filename timestamp where present.
-    Yields in %, None when no gradeable units.
+    * suspect_files / future_dated_files / no_unit_id_rows: files in the window left out.
+    Cohort = units whose first attempt falls in the window. Attempt order inside a day comes
+    from the filename timestamp where present. Yields in %, None when no gradeable units.
     """
-    from laser_trim_analyzer.database.models import AnalysisResult as DBAR
-
-    accept = {"PASS", "WARNING"}     # linearity-accepted (customer basis)
-    gradeable_status = {"PASS", "WARNING", "FAIL"}
-
-    with db.session() as s:
-        q = s.query(DBAR.unit_id, DBAR.serial, DBAR.file_date,
-                    DBAR.overall_status, DBAR.id, DBAR.filename)
-        if model is not None:
-            q = q.filter(DBAR.model == model)
-        rows = q.all()
-
-    no_unit = 0
-    by_unit: dict = {}
-    for uid, serial, fdate, status, rid, fname in rows:
-        if uid is None:
-            no_unit += 1
-            continue
-        name = getattr(status, "name", None) or str(status)
-        key = _section_of(fname, serial)
-        by_unit.setdefault(uid, {}).setdefault(key, []).append(
-            (_attempt_time(fname, fdate, rid), str(name).upper()))
-
+    by_unit, left_out = _unit_attempts(db, model=model, cutoff=cutoff)
     units = gradeable = first_ok = final_ok = rework = 0
     attempts_total = sections_total = 0
-    for uid, sections in by_unit.items():
-        first_seen = min(a[0][0] for grp in sections.values() for a in grp)
-        # Cohort membership: unit's FIRST attempt inside the window.
-        if cutoff is not None and first_seen < cutoff:
-            continue
+    for sections in by_unit.values():
+        if cutoff is not None and _first_seen(sections) < cutoff:
+            continue                 # cohort membership: the unit's FIRST attempt is in the window
         units += 1
-        sec_first, sec_last, sec_attempts = [], [], 0
-        for grp in sections.values():
-            grp.sort(key=lambda t: t[0])
-            graded = [a for a in grp if a[1] in gradeable_status]
-            if not graded:
-                continue             # section has only ERROR/UNTRIMMED rows
-            sec_attempts += len(graded)
-            sec_first.append(graded[0][1])
-            sec_last.append(graded[-1][1])
-        if not sec_first:
-            continue                 # nothing gradeable anywhere in the unit
+        o = _unit_outcome(sections)
+        if o is None:
+            continue
         gradeable += 1
-        attempts_total += sec_attempts
-        sections_total += len(sec_first)
-        if sec_attempts > len(sec_first):
-            rework += 1              # some section needed more than one trim
-        if all(st in accept for st in sec_first):
-            first_ok += 1
-        if all(st in accept for st in sec_last):
-            final_ok += 1
-
+        attempts_total += o["attempts"]
+        sections_total += o["sections"]
+        rework += o["reworked"]
+        first_ok += o["first_ok"]
+        final_ok += o["final_ok"]
     return {
         "units": units,
         "gradeable_units": gradeable,
@@ -231,61 +248,97 @@ def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = No
         "final_yield": (final_ok / gradeable * 100.0) if gradeable else None,
         "attempts_per_section": (attempts_total / sections_total) if sections_total else None,
         "rework_units": rework,
-        "no_unit_id_rows": no_unit,
+        "no_unit_id_rows": left_out["no_unit_id"],
+        "suspect_files": left_out["suspect"],
+        "future_dated_files": left_out["future_dated"],
     }
 
-def compute_unit_yield_monthly(db, model: str) -> dict:
-    """Per-month unit cohorts for the evidence pack: month of a unit's FIRST
-    attempt -> {units, first_pass_yield, final_yield, attempts_per_section,
-    rework_units}. Same section/ordering rules as compute_unit_yield."""
-    from laser_trim_analyzer.database.models import AnalysisResult as DBAR
 
-    accept = {"PASS", "WARNING"}
-    gradeable_status = {"PASS", "WARNING", "FAIL"}
-    with db.session() as s:
-        rows = (s.query(DBAR.unit_id, DBAR.serial, DBAR.file_date,
-                        DBAR.overall_status, DBAR.id, DBAR.filename)
-                .filter(DBAR.model == model).all())
-    by_unit: dict = {}
-    for uid, serial, fdate, status, rid, fname in rows:
-        if uid is None:
-            continue
-        name = getattr(status, "name", None) or str(status)
-        key = _section_of(fname, serial)
-        by_unit.setdefault(uid, {}).setdefault(key, []).append(
-            (_attempt_time(fname, fdate, rid), str(name).upper()))
+def compute_unit_yield_monthly(db, model: str) -> dict:
+    """Per-month unit cohorts for the evidence pack: month of a unit's FIRST attempt ->
+    {units, first_pass_yield, final_yield, attempts_per_section, rework_units}. The same units,
+    sections and files as compute_unit_yield -- it is the same grouping, split by month."""
+    by_unit, _left_out = _unit_attempts(db, model=model)
     out: dict = {}
-    for uid, sections in by_unit.items():
-        first_seen = min(a[0][0] for grp in sections.values() for a in grp)
-        mo = first_seen.strftime("%Y-%m")
-        sec_first, sec_last, sec_attempts = [], [], 0
-        for grp in sections.values():
-            grp.sort(key=lambda t: t[0])
-            graded = [a for a in grp if a[1] in gradeable_status]
-            if not graded:
-                continue
-            sec_attempts += len(graded)
-            sec_first.append(graded[0][1])
-            sec_last.append(graded[-1][1])
-        if not sec_first:
+    for sections in by_unit.values():
+        o = _unit_outcome(sections)
+        if o is None:
             continue
-        b = out.setdefault(mo, {"units": 0, "first_ok": 0, "final_ok": 0,
-                                "attempts": 0, "sections": 0, "rework": 0})
+        b = out.setdefault(_first_seen(sections).strftime("%Y-%m"),
+                           {"units": 0, "first_ok": 0, "final_ok": 0,
+                            "attempts": 0, "sections": 0, "rework": 0})
         b["units"] += 1
-        b["attempts"] += sec_attempts
-        b["sections"] += len(sec_first)
-        if sec_attempts > len(sec_first):
-            b["rework"] += 1
-        if all(st in accept for st in sec_first):
-            b["first_ok"] += 1
-        if all(st in accept for st in sec_last):
-            b["final_ok"] += 1
+        b["attempts"] += o["attempts"]
+        b["sections"] += o["sections"]
+        b["rework"] += o["reworked"]
+        b["first_ok"] += o["first_ok"]
+        b["final_ok"] += o["final_ok"]
     return {mo: {"units": b["units"],
                  "first_pass_yield": b["first_ok"] / b["units"] * 100.0,
                  "final_yield": b["final_ok"] / b["units"] * 100.0,
                  "attempts_per_section": (b["attempts"] / b["sections"]) if b["sections"] else None,
                  "rework_units": b["rework"]}
             for mo, b in out.items()}
+
+
+def worst_models_by_yield(db, cutoff: Optional[datetime], min_units: int = 5, limit: int = 10):
+    """Rank models by FINAL yield per unit (worst first) over the window.
+
+    'units' = units with a graded trim, by the one unit rule above -- so the number here is the
+    number the Model page shows for the same model and window. Only models with units >= min_units
+    are ranked (so a 1-unit 0% model can't dominate). Each row:
+      {model, units, first_pass_yield, final_yield, trim_rate, ft_rate}
+    trim_rate IS final_yield under the key the list widget reads; ft_rate is the share of the
+    model's final-test FILES in the window that passed (None when it has none). All % or None.
+    Returns (rows[:limit], total_qualifying) so the caller can disclose the cap.
+    """
+    from laser_trim_analyzer.database.models import FinalTestResult as DBFT
+
+    by_unit, _left_out = _unit_attempts(db, cutoff=cutoff)
+    trim: dict = {}                                  # model -> [units, first ok, final ok]
+    for (mdl, _uid), sections in by_unit.items():
+        if cutoff is not None and _first_seen(sections) < cutoff:
+            continue
+        o = _unit_outcome(sections)
+        if o is None:
+            continue
+        slot = trim.setdefault(mdl, [0, 0, 0])
+        slot[0] += 1
+        slot[1] += o["first_ok"]
+        slot[2] += o["final_ok"]
+
+    ft: dict = {}                                    # model -> [graded tests, accepted]
+    with db.session() as s:
+        q = s.query(DBFT.model, DBFT.overall_status)
+        if cutoff is not None:
+            q = q.filter(DBFT.file_date >= cutoff)
+        ft_rows = q.all()
+    for mdl, status in ft_rows:
+        b = _bucket(status)
+        if not mdl or b not in ("passed", "warnings", "failed"):
+            continue
+        slot = ft.setdefault(mdl, [0, 0])
+        slot[0] += 1
+        if b in ("passed", "warnings"):
+            # Customer basis: WARNING = linearity-accepted, sigma-watch only.
+            slot[1] += 1
+
+    rows = []
+    for mdl, (units, first_ok, final_ok) in trim.items():
+        if units < min_units:
+            continue
+        ftv = ft.get(mdl)
+        final = final_ok / units * 100.0
+        rows.append({
+            "model": mdl,
+            "units": units,
+            "first_pass_yield": first_ok / units * 100.0,
+            "final_yield": final,
+            "trim_rate": final,
+            "ft_rate": (ftv[1] / ftv[0] * 100.0) if ftv and ftv[0] else None,
+        })
+    rows.sort(key=lambda r: (r["final_yield"], r["model"]))
+    return rows[:limit], len(rows)
 
 
 def compute_trim_necessity(db, model: str,

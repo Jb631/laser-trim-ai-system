@@ -3,6 +3,7 @@ from typing import Optional
 
 import customtkinter as ctk
 
+from laser_trim_analyzer.core.yield_stats import left_out_note
 from laser_trim_analyzer.gui.v6.theme import ThemeManager
 from laser_trim_analyzer.gui.v6.widgets.mini_trend_chart import MiniTrendChart
 
@@ -40,10 +41,12 @@ class YieldPanel(ctk.CTkFrame):
             return
         fpy, fin = u.get("first_pass_yield"), u.get("final_yield")
         aps = u.get("attempts_per_section")
+        # Files the unit rule leaves out are said, never dropped silently (core/yield_stats).
+        left = left_out_note(u)
         self._unit_line.configure(text=(
             f"Units: first-pass {fpy:.0f}% → final {fin:.0f}% · "
             f"{aps:.2f} trims/section · {u.get('rework_units', 0)} reworked "
-            f"of {u['gradeable_units']:,}  (unit = shop # + day; "
+            f"of {u['gradeable_units']:,}{' · ' + left if left else ''}  (unit = shop # + day; "
             f"sections = 1P/1R, TA/TB…)"))
 
     def set_yield(self, stats: Optional[dict], total_label: str) -> None:

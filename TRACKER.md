@@ -4,9 +4,18 @@ What is open, in what order, and who holds the next move. Updated in the same
 commit as the work it describes. `BRING_TO_WORK.md` stays the place for
 step-by-step instructions at the work machine; this is the index above it.
 
-Last updated: 2026-10-04
+Last updated: 2026-12-16
 
-## ▶ Where things stand (Claude, 2026-10-04)
+## ▶ Where things stand (Claude, 2026-12-16)
+
+**New on 2026-12-16 — section K, the upgrade.** You said "i reply on this app for yeild data and
+after tonight im concerned my data im using for reports is not correct", then set the goal:
+complete the app upgrade. The order is yield first, screens second. **K1 is done:** every yield
+per unit now comes from one rule, so the worst-models list and a model's own page give the same
+number (the list used to count files: 6607 read 59% where its units were 39%), and files marked
+suspect or dated in the future are left out and said so. Still to come, in order: a letter ending
+a model name is a track or a cup, not a model (K2); a unit passes final test only when every
+test it needs has passed (K3); the new screens (K5).
 
 **New on 2026-10-04 — option B and the finish pass (J8).** With TMOG open you said "this is an
 example of a finished peice of solftware", then picked B. The Overview is now a list of models
@@ -64,6 +73,7 @@ that rested on a final-test verdict has been re-derived on it (B3).
 | **E. Backlog upload** | shipped (E1) | — |
 | **F. Facelift** | steps 1 and 2 shipped; F4 follow-ups shipped | F5 "Inactive" models (+ F4's review gaps) — Claude |
 | **G. Parse fixes** | all built, reviewed and pushed (`422da7a`) | — (the back-fill is yours, optional) |
+| **K. The upgrade: yield you can trust, then new screens** | K1 done 2026-12-16 (one unit rule for every yield) | Claude: K2 letters, K3 final tests a unit needs, K5 the new screens |
 | **J. Redesign and drift you can trust** | J1–J6 shipped; option B and the finish pass built, reviewed and pushed 2026-10-04 (J8) | James: look at it; the rest of J5 (Unknown + one-off names); J7 option |
 | **I. The app as an .exe for a coworker** | code, build script and steps on `main` (2026-09-30); never built — that needs Windows | James: the first build at work (I5) |
 
@@ -1051,6 +1061,44 @@ the pages but removed nothing; this one removes.
         so its pictures were not what the app shows. It now takes a unit's printed words from
         where the app takes them, and a test holds its documents to the app's, word for word.
 
+## K. The upgrade: yield you can trust, then new screens — James, 2026-12-16
+
+"we are getting in the weeds here, i feel like we need to move forward with the app upgrade
+because i reply on this app for yeild data and after tonight im concerned my data im using for
+reports is not correct." Yield first, in the code the app already has; the new screens after,
+on the corrected numbers.
+
+**Ruled on the way (2026-12-16), nothing to build:** the app's best-fit offset on a final test
+stays, on absolute linearity too ("the best fit is only picking the index setting an operator
+could have landed on by hand ... customer do not abject"). The app adjusts the electrical angle
+only where the model has a tolerance on it, and a minimum-only or maximum-only angle is a
+tolerance ("min/max are tolerances in themselves") — which is what the code does.
+
+- [x] **K1. One rule for yield per unit** (2026-12-16). A unit is a model, a shop number and a
+      day; it passes when every section's trim passes linearity. Three places showed a per-unit
+      yield and they did not agree: the Dashboard's worst-models list counted FILES (a unit
+      trimmed three times was three units), and the Model page's "first-pass → final" line
+      counted files marked suspect that the Overview leaves out. All three now read one
+      grouping (`core/yield_stats._unit_attempts`, `_unit_outcome`). Suspect files and files
+      dated in the future are left out, counted, and named beside the number
+      (`left_out_note`). The list shows first-pass next to final. 13 tests
+      (`tests/test_unit_yield.py::TestOneUnitYieldRule`) and two sweep checks: each list row
+      must equal the Model page's figure, and its unit count must match the database counted a
+      third way.
+- [ ] **K2. A letter ending a model name is a track or a cup, never the model.** "our models
+      use -1,-2 ect not A/B/C we use that for track desination"; "that could be cup A cup B".
+      27 trim names are 12 models. 8508 is the one whose four letters are trimmed together on
+      one element; its final-test files carry the letter after the serial number, and the app
+      links about half of them to the wrong letter's trim.
+- [ ] **K3. A unit passes final test only when every test it needs has passed.** 8397-2 needs
+      its standard linearity test and the customer's Section 3.0 test; a pre-cycle and a
+      post-cycle file are one unit and both must pass; so are primary and redundant.
+- [ ] **K4. Show every model whose yield moves**, before and after K2 and K3, before it ships.
+- [ ] **K5. The new screens.** "the whole idea was to modernize and make it look better." Our
+      own screens, rebuilt as a Python app (PySide6, no browser), in the dark look of the
+      sample James called "interesting": the Overview with where the loss is, a model's page
+      with its summary, SPC and full lists, processing, settings and the exports.
+
 ## I. The app as an .exe for a coworker — James, 2026-09-30
 
 A coworker needs the app — "Look and analyse only"; if she processes, "just the daily files, not
@@ -1180,6 +1228,9 @@ beside it by hand; no special variant and no data-copying machinery. His own dep
   (`scripts/atp_spec_audit.py`).
 
 ## Done recently
+
+**2026-12-16:** one rule for yield per unit (K1): the worst-models list, the Model page and the
+Dashboard's unit line read the same units, and say which files they left out.
 
 **2026-10-04:** in the morning, the redesign's follow-ups: each laser charted on the Overview,
 lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6). Then option B

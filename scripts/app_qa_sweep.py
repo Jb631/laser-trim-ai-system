@@ -5120,12 +5120,38 @@ def main() -> int:
                 check(f"linearity_yield math ({days}d)",
                       abs((y["linearity_yield"] or 0) - ly) < 1e-9,
                       f"{y['linearity_yield']:.2f} vs {ly:.2f}")
-        worst, total_q = worst_models_by_yield(db, datetime.now() - timedelta(days=36500))
+        far_back = datetime.now() - timedelta(days=36500)
+        worst, total_q = worst_models_by_yield(db, far_back)
         check("worst-models rates within [0,100] and sorted ascending",
               all(0 <= (w["trim_rate"] or 0) <= 100 for w in worst)
               and all((worst[i]["trim_rate"] or 0) <= (worst[i+1]["trim_rate"] or 0)
                       for i in range(len(worst) - 1)),
               f"{[(w['model'], round(w['trim_rate'] or -1, 1)) for w in worst[:3]]}")
+        # ONE per-unit rule (2026-12-15). The list used to count FILES while the Model page counted
+        # units, so the same model read 59% here and 39% there. Each row must now be the Model
+        # page's own figure, and its unit count must match the database counted a third way: the
+        # distinct unit ids with a graded trim file that is neither suspect nor future-dated.
+        from laser_trim_analyzer.core.yield_stats import compute_unit_yield
+        unit_horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+        disagree = []
+        for w in worst:
+            u = compute_unit_yield(db, far_back, model=w["model"])
+            n_sql = raw.execute(
+                "SELECT COUNT(DISTINCT unit_id) FROM analysis_results WHERE model = ? "
+                "AND unit_id IS NOT NULL AND unit_id != '' "
+                "AND overall_status IN ('PASS','WARNING','FAIL') "
+                "AND (data_quality IS NULL OR data_quality != 'suspect') AND file_date <= ?",
+                (w["model"], unit_horizon)).fetchone()[0]
+            same = (w["units"] == u["gradeable_units"] == n_sql
+                    and u["final_yield"] is not None and u["first_pass_yield"] is not None
+                    and abs(w["final_yield"] - u["final_yield"]) < 1e-9
+                    and abs(w["first_pass_yield"] - u["first_pass_yield"]) < 1e-9
+                    and w["trim_rate"] == w["final_yield"])
+            if not same:
+                disagree.append((w["model"], w["units"], u["gradeable_units"], n_sql))
+        check("worst-models: every row is the Model page's unit yield, and its units match SQL",
+              bool(worst) and not disagree,
+              f"{len(worst)} rows; disagreeing (model, list, model page, sql): {disagree[:3]}")
 
     # ============ 2. COMPANY TREND: internal + cross checks ==================
     with _guard("company trend"):
@@ -6215,9 +6241,14 @@ def main() -> int:
     with _guard("unit yield vs raw SQL"):
         from laser_trim_analyzer.core.yield_stats import compute_unit_yield
         uy = compute_unit_yield(db, None, model="6607")
+        # The unit rule leaves out files marked suspect and files dated more than a day ahead
+        # (core/yield_stats._unit_attempts, 2026-12-15), so the SQL it is checked against does too.
         n_sql_units = raw.execute(
             "SELECT COUNT(DISTINCT unit_id) FROM analysis_results WHERE model='6607' "
-            "AND unit_id IS NOT NULL AND overall_status IN ('PASS','WARNING','FAIL')").fetchone()[0]
+            "AND unit_id IS NOT NULL AND unit_id != '' "
+            "AND overall_status IN ('PASS','WARNING','FAIL') "
+            "AND (data_quality IS NULL OR data_quality != 'suspect') AND file_date <= ?",
+            ((datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),)).fetchone()[0]
         check("unit yield: gradeable units match SQL distinct unit_ids",
               uy["gradeable_units"] == n_sql_units,
               f"py={uy['gradeable_units']} sql={n_sql_units}")
