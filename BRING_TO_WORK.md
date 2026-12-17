@@ -1,5 +1,48 @@
 # Taking V6 to work — first-day checklist
 
+## ⚡ 2026-12-17 evening — one app, and your quality logs in it (pull, then `run_new.bat`)
+
+You asked for no "2 or 3 apps living inside each other", and for your logs, which "all live in
+different places at work". Steps 0-10 of the section below still stand; this comes after them.
+
+1. Close the app, then `git pull`. **`run_v6.bat` and `run_v5.bat` are gone** after the pull: if
+   you have a shortcut to either, point it at **`run_new.bat`** — the one launcher now. The
+   database gets two new tables by itself the first time the app opens; there is nothing to run.
+2. **Settings ▸ Files to read ▸ Quality logs:** "Choose file…" on each of the four rows —
+   inspection reports, the RMA list, the element turnback log, the MRB log — wherever each one
+   lives at work (a network path is fine). Each row then says when it was read and how many rows
+   were counted, or, in red, why it could not be read (what was read before stays).
+3. **Process ▸ Process new files** reads your folders, then every log that changed since it was
+   last read (an unchanged log takes no time). It never writes to a log, and a log open in Excel
+   can still be read. When a newer copy appears beside the one you chose (`..._v10.xlsx` next to
+   `..._v9.xlsx`), its Settings row offers it; the app never switches by itself.
+4. **Overview:** the list under the four figures switches three ways:
+   * **Model by model** — as before, plus each model's losses at element plate, element machined,
+     sub-assembly, final inspection and its returns (at the right; scroll on a laptop);
+   * **Station by station** — the line in your order, units checked and lost at each station, and
+     the models losing the most. Laser trim and final test are the app's unit rule (the same as
+     the cards); the rest are the logs, and the last column says where each number comes from;
+   * **Month by month** — trim yield on each laser and all together, and final test, per unit,
+     for at least the last 12 months.
+5. **A model's page** has a new tab, **Inspections & returns**: every log row for that model,
+   newest first. Its Excel export has the same sheet.
+6. **Settings now holds every classic tool:** Prices and active models (the backlog upload),
+   Model specs, Drift alerts, Training, Database (clean-up, skipped and unreadable files,
+   findings, statuses, missing tracks, the final-test re-grade with Stop). One long job runs at a
+   time, and the window will not close while one runs.
+7. **Returns, how they are counted:** a return counts when it came back for a problem with the
+   unit. Never-received RMAs are not counted (your rule). The others not counted are MY reading of
+   the log's own labels — paperwork, the customer's side, not decided yet — and Station by
+   station shows each beside the count. If a label is sorted wrong, tell me which.
+8. **What went with the V5 screens:** the V5 Dashboard's "Export Summary" workbook and the Trends
+   PDFs. V6 never had them either. They used the old per-file figures, so they were not carried
+   over as they were; say if you want either back, on the unit rule.
+9. In an emergency only, the V6 screens still start from a command prompt in the folder:
+   `.venv\Scripts\python -m src --v6`. The coworker's .exe is unchanged and is built the same
+   way (`scripts\build_exe.ps1` now asks for the `.venv` that `run_new.bat` makes).
+10. **Tell me what is wrong or missing** — a station, a number you do not recognise, a log that
+    will not read.
+
 ## ⚡ 2026-12-16/17 — the new screens, yield per unit you can check, and dollars per failed unit (pull, then `run_new.bat`)
 
 0. **First, which database.** The one at home (`data/analysis.db` on the Mac) already has both
