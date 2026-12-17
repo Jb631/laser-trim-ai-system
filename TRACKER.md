@@ -1301,6 +1301,11 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
       - [x] A model's page has "Inspections & returns": every log row counted under it, newest
         first, following the period; the model export carries the same list as a sheet
         (`core/quality_logs.model_table`, one body). A cell cut short shows in full on hover.
+      - [x] Sweep: `app_qa_sweep.py <copy> --only quality-lines` (and in the full sweep) holds every
+        log read into the copy to what its file gives now, Station by station to this file's own
+        SQL and to the unit rule, and Month by month to the unit rule, lasers adding up to all.
+        Made to fail first (`tests/test_sweep_quality_lines.py`). On the 11 Dec copy with the 16 Dec
+        logs read in: 15 PASS, 0 FAIL (inspection reports 17,610 rows / 16,991 counted, as the file).
       - [x] One launcher: `python -m src` IS the app (`run_new.bat` / `launch_new.command`, which
         no longer pass `--qt`; it is still accepted). `run_v6.bat`, `run_v5.bat` and
         `launch_v6.command` are gone; `scripts\build_exe.ps1` asks for `run_new.bat`'s .venv. A

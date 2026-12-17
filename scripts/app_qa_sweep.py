@@ -1499,6 +1499,145 @@ def check_new_screens_on_database(db, raw) -> None:
           f"{len(sheets)} lists; a row of the wrong width in: {ragged}")
 
 
+def check_quality_lines_on_database(db, raw) -> None:
+    """The quality logs and the plant page's station and month lists (TRACKER K7, 2026-12-17):
+      * the log reader: every log read into the copy holds what its file gives NOW -- as many rows
+        as the reader returns from the file, and as many of them counted -- unless the file
+        changed since it was read, or its last read failed (a WARN, never a PASS);
+      * Station by station, at the page's 90 days and over the whole record: the stations in
+        James's order; each station from the logs shows this file's own SQL over quality_log_rows
+        (counted rows of the inspection reports and the RMA list, from the page's cutoff on); laser
+        trim and final test show the unit rule's units and the units it lost -- the tiles' figures;
+      * Month by month: the months add up to the unit rule's units and final passes over the
+        list's own window, at both stations, and every month's lasers add up to its all-lasers
+        column.
+    Made to FAIL first (tests/test_sweep_quality_lines.py): a row lost from a log, a station's
+    losses changed, a trim row showing first-pass, a laser dropped, a month dropped. No log read
+    into the copy is a WARN, never a PASS."""
+    from laser_trim_analyzer.core import quality_logs as QL
+    from laser_trim_analyzer.core.yield_stats import compute_ft_unit_yield, compute_unit_yield
+    from laser_trim_analyzer.gui.qt.overview_data import MONTHS_AT_LEAST, OverviewData
+
+    # ---- the reader: what the copy holds is what each file gives now
+    files = db.quality_log_files()
+    if not files:
+        warn("quality logs: none is read into this copy -- the reader and the stations from the logs "
+             "are checked on nothing")
+    for log in QL.LOGS:
+        rec = files.get(log)
+        if rec is None:
+            continue
+        title, path = QL.TITLES[log], Path(rec["path"]) if rec.get("path") else None
+        if rec.get("error"):
+            warn(f"quality logs: the {title}'s last read failed ({rec['error']}) -- what is kept is not re-read")
+            continue
+        if path is None or not path.exists():
+            warn(f"quality logs: the {title}'s file is not here ({path}) -- not re-read")
+            continue
+        if tuple(QL.file_stamp(str(path))) != (rec["size"], rec["mtime"]):
+            warn(f"quality logs: the {title} changed since it was read -- not compared")
+            continue
+        got = QL.read_log(log, str(path)).rows
+        n_sql, counted_sql = raw.execute(
+            "SELECT COUNT(*), COALESCE(SUM(counted), 0) FROM quality_log_rows WHERE log = ?", (log,)).fetchone()
+        n_file, counted_file = len(got), sum(1 for r in got if r.counted)
+        check(f"quality logs: the {title} in the copy is what its file gives now",
+              n_sql == n_file == rec["rows"] and counted_sql == counted_file == rec["counted"],
+              f"file {n_file:,} rows, {counted_file:,} counted; copy {n_sql:,} rows, {counted_sql:,} counted; "
+              f"recorded {rec['rows']:,} and {rec['counted']:,}")
+
+    # ---- station by station
+    order = [t for _st, t in QL.STATIONS] + ["Other inspections"]
+    by_title = {t: st for st, t in QL.STATIONS}
+    by_title["Other inspections"] = QL.OTHER_INSPECTION
+    for days, label in ((90, "90 days"), (None, "whole record")):
+        ov = OverviewData(db, days=days)
+        sheet = ov.views["line"]
+        rows = {r[0]: r for r in sheet.rows}
+        check(f"station by station: the stations in James's order ({label})",
+              [r[0] for r in sheet.rows] == order and not ov.failed,
+              f"{[r[0] for r in sheet.rows]}" + (f"; could not be worked out: {ov.failed}" if ov.failed else ""))
+        cutoff = ov.cutoff if ov.cutoff is not None else datetime.now() - timedelta(days=36500)
+        u, f = compute_unit_yield(db, cutoff), compute_ft_unit_yield(db, cutoff)
+        n = u["gradeable_units"] or 0
+        lost = n - round((u["final_yield"] or 0) * n / 100.0) if n else None
+        t = rows.get("Laser trim") or [None] * 3
+        if not n:
+            warn(f"station by station: no trimmed unit ({label}) -- the laser-trim row is checked on nothing")
+        else:
+            check(f"station by station: laser trim is the rule's units and the units it lost ({label})",
+                  t[1] == n and t[2] == lost and t[2] == ov.tiles["trim"].get("lost", lost),
+                  f"row {t[1]} checked, {t[2]} lost; rule {n} units, {lost} not passed in the end")
+        fr = rows.get("Final test") or [None] * 3
+        if not f["gradeable_units"]:
+            warn(f"station by station: no final-tested unit ({label}) -- the final-test row is checked on nothing")
+        else:
+            check(f"station by station: final test is the rule's units and the units it failed ({label})",
+                  fr[1] == f["gradeable_units"] and fr[2] == f["failed_units"] == ov.tiles["ft"].get("lost"),
+                  f"row {fr[1]} checked, {fr[2]} lost; rule {f['gradeable_units']} units, {f['failed_units']} failed; "
+                  f"tile {ov.tiles['ft'].get('lost')}")
+        if not files:
+            continue
+        since = "" if ov.cutoff is None else ov.cutoff.strftime("%Y-%m-%d %H:%M:%S.%f")
+        wrong, compared = [], 0
+        for title, station in by_title.items():
+            if station in ("trim", "final_test"):
+                continue
+            checked, lost_sql, n_rows = raw.execute(
+                "SELECT COALESCE(SUM(checked), 0), COALESCE(SUM(lost), 0), COUNT(*) FROM quality_log_rows "
+                "WHERE counted = 1 AND log IN ('inspection', 'returns') AND station = ? AND day >= ?",
+                (station, since)).fetchone()
+            r = rows.get(title) or [None] * 3
+            want = (None if station == "returns" else (checked or None), lost_sql if n_rows else None)
+            compared += n_rows
+            if (r[1], r[2]) != want:
+                wrong.append(f"{title}: row {r[1]} checked, {r[2]} lost; SQL {want[0]} and {want[1]}")
+        if not compared:
+            warn(f"station by station: no counted log row in the window ({label}) -- the stations from "
+                 "the logs are checked on nothing")
+        else:
+            check(f"station by station: every station from the logs is this file's SQL ({label})", not wrong,
+                  "; ".join(wrong) or f"{compared:,} counted log rows, {len(by_title) - 2} stations")
+
+    # ---- month by month, at the page's 90 days (the list covers at least a year)
+    ov = OverviewData(db, days=90)
+    sheet = ov.views["months"]
+    cut = ov.cutoff
+    if cut is not None and ov.newest is not None:
+        cut = min(cut, ov.newest - timedelta(days=MONTHS_AT_LEAST))
+    cut_rule = cut if cut is not None else datetime.now() - timedelta(days=36500)
+    heads = [c.title for c in sheet.cols]
+    col = {h: i for i, h in enumerate(heads)}
+    laser_units = [i for i, h in enumerate(heads) if h.endswith(" units") and "all lasers" not in h]
+
+    def passes(r, units_col, pct_col):
+        return round((r[col[pct_col]] or 0) * (r[col[units_col]] or 0) / 100.0)
+    u, f = compute_unit_yield(db, cut_rule), compute_ft_unit_yield(db, cut_rule)
+    units = sum(r[col["Units trimmed, all lasers"]] or 0 for r in sheet.rows)
+    final_ok = sum(passes(r, "Units trimmed, all lasers", "Trim final yield %, all lasers") for r in sheet.rows)
+    rule_ok = round((u["final_yield"] or 0) * (u["gradeable_units"] or 0) / 100.0)
+    if not u["gradeable_units"]:
+        warn("month by month: no trimmed unit in the list's window -- checked on nothing")
+    else:
+        check("month by month: the months add up to the rule's trimmed units and final passes",
+              units == u["gradeable_units"] and final_ok == rule_ok,
+              f"{len(sheet.rows)} months: {units:,} units, {final_ok:,} passed in the end; rule "
+              f"{u['gradeable_units']:,} and {rule_ok:,}")
+        apart = [r[0] for r in sheet.rows
+                 if sum(r[i] or 0 for i in laser_units) != (r[col["Units trimmed, all lasers"]] or 0)]
+        check("month by month: every month's lasers add up to its all-lasers units", not apart and laser_units,
+              f"months that do not: {apart}" if apart else f"{len(laser_units)} lasers, {len(sheet.rows)} months")
+    ft_units = sum(r[col["Units final-tested"]] or 0 for r in sheet.rows)
+    ft_ok = sum(passes(r, "Units final-tested", "Final test final yield %") for r in sheet.rows)
+    ft_rule_ok = f["gradeable_units"] - f["failed_units"]
+    if not f["gradeable_units"]:
+        warn("month by month: no final-tested unit in the list's window -- checked on nothing")
+    else:
+        check("month by month: the months add up to the rule's final-tested units and final passes",
+              ft_units == f["gradeable_units"] and ft_ok == ft_rule_ok,
+              f"{ft_units:,} units, {ft_ok:,} passed in the end; rule {f['gradeable_units']:,} and {ft_rule_ok:,}")
+
+
 def check_overview_money_on_database(db, raw, config=None) -> None:
     """The Overview's dollars lost at final test (option B, 2026-10-04; finish item 13: the dollars
     hidden on Company trends, on the Overview), held to the UNIT RULE with the CONFIG's prices.
@@ -5770,6 +5909,9 @@ def main() -> int:
     # ---- the new screens (gui/qt): the app's rules, and every figure opens to its rows (K5)
     with _guard("new screens: the plant page, a model's page, the findings list"):
         check_new_screens_on_database(db, raw)
+    # ---- the quality logs, and the plant page's station and month lists (K7)
+    with _guard("quality logs: the reader, station by station, month by month"):
+        check_quality_lines_on_database(db, raw)
     # ---- the screens count what they draw; a failed load is never a zero (final review M9)
     with _guard("screens: each count is the rows its section is handed"):
         check_screens_count_what_they_draw(db)
@@ -7001,6 +7143,7 @@ STANDALONE = {"glosses": check_usability_glosses,
 # Sections that read a COPY of the work database, run alone (the same refusals main() makes):
 #     python scripts/app_qa_sweep.py /path/to/COPY_of_analysis.db --only overview
 ON_DATABASE = {"overview": check_overview_on_database,
+               "quality-lines": check_quality_lines_on_database,
                "overview-money": check_overview_money_on_database,
                "status-bar": check_status_bar_on_database}
 
