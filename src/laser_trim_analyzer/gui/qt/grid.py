@@ -30,6 +30,7 @@ class Grid(QtCore.QAbstractTableModel):
         self._place = {id(r): i for i, r in enumerate(sheet.rows)}     # the list's own order (newest first)
         self._sort: Optional[tuple] = None
         self._hay: dict = {}
+        self.headings: dict = {}          # column -> its title on two lines, where show_grid broke it
 
     # ---- Qt's side -------------------------------------------------------------------------
     def rowCount(self, parent=QtCore.QModelIndex()):
@@ -40,7 +41,7 @@ class Grid(QtCore.QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if orientation == Qt.Horizontal and role == Qt.DisplayRole:
-            return self.cols[section].title
+            return self.headings.get(section, self.cols[section].title)
         return None
 
     def data(self, index, role=Qt.DisplayRole):
@@ -147,15 +148,52 @@ def make_table(parent) -> QtWidgets.QTableView:
     return t
 
 
+def two_lines(title: str, width: Callable[[str], int]) -> str:
+    """`title` broken at the space that leaves its longer line shortest; one word stays as it is.
+
+    `width` measures a piece of text (the heading font's, on the screen). The words are never
+    changed -- only where the line turns -- so "Units failed at final test" reads the same.
+    """
+    words = title.split(" ")
+    best, best_w = title, width(title)
+    for i in range(1, len(words)):
+        a, b = " ".join(words[:i]), " ".join(words[i:])
+        w = max(width(a), width(b))
+        if w < best_w:
+            best, best_w = f"{a}\n{b}", w
+    return best
+
+
+_HEAD_PAD = 30          # the heading's own padding (8 + 8) and room for the sort arrow
+_HEAD_FRAME = 19        # above and below a heading's text: 9 + 9 padding and the 1px rule (theme.QSS)
+
+
 def show_grid(table: QtWidgets.QTableView, grid: Grid, *, widest: int = 340) -> None:
-    """Put `grid` in `table` with columns as wide as their contents (up to `widest`), unsorted."""
-    table.setSortingEnabled(False)                 # or setModel re-sorts by the previous list's column
-    table.setModel(grid)
-    table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
-    table.setSortingEnabled(True)
+    """Put `grid` in `table`, unsorted, each column as wide as its CONTENTS (up to `widest`).
+
+    A heading longer than its column's contents turns onto a second line rather than widening the
+    column: nine columns of four-digit numbers under one-line headings ran 1,400 px wide and put
+    the plant list's last figures behind a sideways scroll on every screen (2026-12-17). A heading
+    that already fits is left on one line, and a list with none broken keeps its one-line row.
+    """
     fm = QtGui.QFontMetrics(theme.font(13))
     hm = QtGui.QFontMetrics(theme.font(11.5))
-    for k, col in enumerate(grid.cols):            # measured from a sample: 30,000 rows must not stall the page
-        sample = grid.view[:200]
-        w = max([hm.horizontalAdvance(col.title) + 30] + [fm.horizontalAdvance(col.show(r[k])) + 26 for r in sample])
-        table.setColumnWidth(k, min(max(w, 70), widest))
+    sample = grid.view[:200]                       # measured from a sample: 30,000 rows must not stall the page
+    widths, grid.headings = [], {}
+    for k, col in enumerate(grid.cols):
+        w = max([70] + [fm.horizontalAdvance(col.show(r[k])) + 26 for r in sample])
+        head = col.title
+        if hm.horizontalAdvance(head) + _HEAD_PAD > w:
+            head = two_lines(col.title, hm.horizontalAdvance)
+            if head != col.title:
+                grid.headings[k] = head
+        w = max(w, max(hm.horizontalAdvance(line) for line in head.split("\n")) + _HEAD_PAD)
+        widths.append(min(w, widest))
+    table.setSortingEnabled(False)                 # or setModel re-sorts by the previous list's column
+    table.setModel(grid)
+    header = table.horizontalHeader()
+    header.setSortIndicator(-1, Qt.AscendingOrder)
+    header.setMinimumHeight(hm.lineSpacing() * 2 + _HEAD_FRAME if grid.headings else 0)
+    table.setSortingEnabled(True)
+    for k, w in enumerate(widths):
+        table.setColumnWidth(k, w)

@@ -1182,6 +1182,13 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         (`yield_stats.fell_back_note`; both yields now return `passed_then_failed_units`). The
         sweep fails if the line names a different number than the rule, or fewer units than
         first-pass exceeds final by.
+      - **A long heading takes two lines.** A column was as wide as its heading on one line, so
+        the plant list's nine columns of short numbers ran about 1,400 px wide and its dollars
+        column sat behind a sideways scroll on every screen, a 1920-wide one included. A heading
+        longer than its column's contents now turns onto a second line (`grid.two_lines`: the
+        same words, broken where the longer line is shortest); one that fits stays as it was, and
+        a copy into Excel keeps the title on one line. The plant list's figures now need about
+        920 px and fit a 1280 x 720 window; every list on a model's page shows more columns too.
       - **Checked on the Mac, not on Windows.** The pushed commit, exported fresh and started
         through the app's own entry point on a copy of the work database with the work settings:
         the window is up in about 10 seconds (opening the database included), every page loads,
@@ -1342,6 +1349,10 @@ look, on the same unit rule; the classic screens and the coworker's .exe are unc
 Then, from running the pushed commit end to end on a copy of the work data: the new screens say
 how many units passed and then failed a re-trim or re-test, which is why first-pass can sit above
 final yield at final test.
+
+**2026-12-17:** long headings on the new screens' lists take two lines, so the plant list shows
+every figure -- the dollars column included -- without a sideways scroll, down to a 1280 x 720
+window.
 
 **2026-10-04:** in the morning, the redesign's follow-ups: each laser charted on the Overview,
 lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6). Then option B

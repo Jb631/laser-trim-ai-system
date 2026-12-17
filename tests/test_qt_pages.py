@@ -203,6 +203,61 @@ def test_a_list_is_sorted_by_value_narrowed_by_the_search_and_copied_with_its_he
     assert len(g.view) == 13
 
 
+def _heading_px(text) -> int:
+    from PySide6 import QtGui
+    from laser_trim_analyzer.gui.qt import theme
+    fm = QtGui.QFontMetrics(theme.font(11.5))
+    return max(fm.horizontalAdvance(line) for line in text.split("\n"))
+
+
+def test_a_long_heading_takes_two_lines_so_a_column_of_numbers_is_not_as_wide_as_its_title(qapp):
+    """A column was as wide as its heading on one line, so nine columns of short numbers ran off the
+    right of every screen and the plant list's dollars sat behind a sideways scroll."""
+    from laser_trim_analyzer.gui.qt.grid import Grid, make_table, show_grid, two_lines
+    from laser_trim_analyzer.gui.qt.model_data import Col, Sheet
+    long = "Final test first-pass yield %"
+    sheet = Sheet("x", "x", [Col("Model"), Col(long, "pct"), Col("Units", "int"),
+                             Col("Stored under"), Col("Unbreakable_heading_of_one_word", "int")],
+                  [["8232-1", 60.3, 184, "four names a good deal longer than the heading", 1], ["7458", 32.7, 49, "", 2]])
+    table, grid = make_table(None), Grid(sheet)
+    show_grid(table, grid)
+    shown = [grid.headerData(k, Qt.Horizontal, Qt.DisplayRole) for k in range(5)]
+    assert shown[1].count("\n") == 1 and shown[1].replace("\n", " ") == long        # the same words, on two lines
+    assert _heading_px(shown[1]) < _heading_px(long) * 0.75                           # ...broken near the middle
+    assert _heading_px(shown[1]) + 16 <= table.columnWidth(1) < _heading_px(long)     # both lines fit; narrower than one line
+    assert shown[0] == "Model" and shown[2] == "Units"
+    assert shown[3] == "Stored under"                    # two words that FIT their column stay on one line
+    assert shown[4] == "Unbreakable_heading_of_one_word"                              # one word cannot be broken...
+    assert table.columnWidth(4) >= _heading_px(shown[4]) + 16                         # ...so its column keeps its width
+    assert table.columnWidth(3) >= _heading_px("four names a good deal longer than the heading")   # contents still set the width
+    from PySide6 import QtGui
+    from laser_trim_analyzer.gui.qt import theme
+    two = 2 * QtGui.QFontMetrics(theme.font(11.5)).lineSpacing()
+    assert table.horizontalHeader().minimumHeight() >= two + 18                       # room for both lines
+    assert grid.tsv().splitlines()[0].split("\t")[1] == long                      # a copy keeps the title on one line
+    # a list whose headings all fit keeps the one-line heading row
+    short = Sheet("y", "y", [Col("Model"), Col("Units", "int")], [["8232-1", 184]])
+    show_grid(table, Grid(short))
+    assert table.horizontalHeader().minimumHeight() < two
+    # the break is the one that makes the longer line shortest
+    width = lambda t: len(t)
+    assert two_lines("Lost at final test, 90 days ($, every failed test)", width) == "Lost at final test, 90\ndays ($, every failed test)"
+    assert two_lines("Units trimmed", width) == "Units\ntrimmed" and two_lines("Model", width) == "Model"
+
+
+def test_the_plant_list_shows_every_figure_through_the_dollars_without_scrolling_sideways(win, qapp):
+    page = win.pages["overview"]
+    sheet = page.data.sheet
+    last = next(i for i, c in enumerate(sheet.cols) if c.title.startswith("Lost at final test"))
+    assert [c.title for c in sheet.cols[last + 1:]] == ["Stored under", "Note"]      # only words come after the figures
+    for size in ((1920, 1080), (1472, 899), (1366, 768), (1280, 720)):
+        win.resize(*size)
+        qapp.processEvents()
+        room = page.table.viewport().width()
+        need = sum(page.table.columnWidth(k) for k in range(last + 1))
+        assert 300 < need <= room, f"{size}: the figures need {need} px and the list has {room}"
+
+
 def test_a_bar_of_the_spread_opens_the_readings_in_it_and_clearing_brings_the_rest_back(win, qapp):
     page = win.pages["model"]
     win.open_model("6607")
