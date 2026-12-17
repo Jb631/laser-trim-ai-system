@@ -2,6 +2,13 @@
 
 ## ⚡ 2026-12-16/17 — the new screens, yield per unit you can check, and dollars per failed unit (pull, then `run_new.bat`)
 
+0. **First, which database.** The one at home (`data/analysis.db` on the Mac) already has both
+   one-time link repairs. Carry it back ONLY if the work laptop has processed no files since
+   11 Dec 2026 — otherwise those rows would be lost; carry it with `scripts\snapshot_db.py`, never
+   by syncing the folder. If the work laptop has processed files since then, keep its own
+   database and do step 9 after step 2. Either way, close the app and back up first:
+   `.\.venv\Scripts\python scripts\snapshot_db.py data\analysis.db data\analysis.before-upgrade.db`
+   (the first start below moves the lettered final-test links once, by itself).
 1. `git pull` in `C:\dev\laser-trim-ai-system`.
 2. Double-click **`run_new.bat`**. The first time it installs one library into the `.venv` you
    already have (PySide6, about 85 MB — it needs the internet or the proxy once, like the first
@@ -39,10 +46,13 @@
    panel ("Units failed"). A cup's or track's row says "counted under" its model. The old V5
    screens and the Excel executive summary still show their laser-trim cost, a different figure.
 9. **D3 is done** on the database at home (the current work database, 2026-12-17): the final-test
-   links were repaired. If the work laptop still has a database file of its OWN that you keep
-   using, run the same thing there once (about 4 minutes; it asks before writing; snapshot first):
-   `.\.venv\Scripts\python scripts\repair_trim_ft_links.py data\analysis.db`. If you carry
-   the home copy back, nothing to do.
+   links were repaired. If you keep the work laptop's OWN database (step 0), run the same thing
+   there once, with the app closed (about 4 minutes; it asks before writing; answer y):
+   `.\.venv\Scripts\python scripts\repair_trim_ft_links.py data\analysis.db`. It moves far
+   more than the 4 links D3 named — at home it re-pointed 748 and linked 1,168 more, removing
+   none. If you carry the home copy back, nothing to do.
+10. **Last: tell me what is wrong or missing on the new screens — or that they are fine.** That is
+   the end of the upgrade, and only you can say it.
 
 ## ⚡ 2026-10-04 evening — option B: the Overview as a list with its detail, a status bar, and a finish pass (pull, then look)
 
