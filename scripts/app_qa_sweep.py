@@ -5351,8 +5351,13 @@ def check_usability_glosses() -> None:
          "signals grouped process vs outcomes (the drift table)"),
         ("src/laser_trim_analyzer/gui/v6/widgets/drift_metrics_tab.py",
          "format_metric_value", "drift tab renders fail rates as percent"),
-        ("src/laser_trim_analyzer/gui/v6/sections/alert_thresholds.py",
+        # 2026-12-17 (K7): the glosses moved to ml/drift_types (METRIC_GLOSS), one body for both
+        # Settings screens; the needle follows the words, and a second one proves the new screens'
+        # Settings draws them.
+        ("src/laser_trim_analyzer/ml/drift_types.py",
          "most expensive station", "settings glosses the FT watch metrics"),
+        ("src/laser_trim_analyzer/gui/qt/settings_page.py",
+         "METRIC_GLOSS.get(m)", "the new screens' Settings draws the watch-metric glosses"),
         # 2026-07-14 live findings.
         ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
          "already met linearity BEFORE trim", "verdict surfaces trim necessity"),
@@ -5594,6 +5599,7 @@ _GLOSS_KINDS = {
     "on_unit_click": ("code", None),
     "Include the PRE-TRIM trace": ("code", None),
     "_open_dropdown_menu = self._open_model_picker": ("code", None),
+    "METRIC_GLOSS.get(m)": ("code", None),
 }
 
 
@@ -6326,10 +6332,14 @@ def main() -> int:
         out.mkdir(parents=True, exist_ok=True)
         pack = export_evidence_pack(db, "6607", out / "qa_evidence_6607.xlsx")
         sheets = pd.read_excel(pack, sheet_name=None)
-        _all7 = {"Drift evidence", "Lots (SPC)", "Unit history", "Monthly summary",
-                 "Final test units", "Smoothness", "Stats table"}
-        check("evidence pack: all 7 sheets, stable shape + expected columns",
-              set(sheets) == _all7
+        # 2026-12-17 (K7): an eighth sheet, the model's inspections, MRB records and returns --
+        # the same table as the Model page's "Inspections & returns" tab, so the same headings.
+        from laser_trim_analyzer.core import quality_logs as _QL
+        _all8 = {"Drift evidence", "Lots (SPC)", "Unit history", "Monthly summary",
+                 "Final test units", "Smoothness", "Stats table", _QL.MODEL_TABLE_TITLE}
+        check("evidence pack: all 8 sheets, stable shape + expected columns",
+              set(sheets) == _all8
+              and list(sheets[_QL.MODEL_TABLE_TITLE].columns) == [t for t, _k in _QL.MODEL_TABLE]
               and "Expected max (UCL)" in sheets["Lots (SPC)"].columns
               and "Suspect excluded" in sheets["Drift evidence"].columns
               and "Files that passed linearity %" in sheets["Monthly summary"].columns
