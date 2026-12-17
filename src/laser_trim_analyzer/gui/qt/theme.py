@@ -7,11 +7,12 @@ painting. Colour is never the only carrier of a meaning: a red figure also says 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from PySide6 import QtGui, QtWidgets
 from PySide6.QtCore import QPointF, QRectF, Qt
 
-from laser_trim_analyzer.gui.v6.font_loader import FONT_DIR      # the app's one set of fonts, defined once
+FONT_DIR = Path(__file__).resolve().parent / "fonts"      # the app's one set of fonts (IBM Plex, Marcellus)
 
 BG0, BG1, BG2, BG3 = "#0a0d13", "#111722", "#18202d", "#212b3b"
 LINE, TEXT, DIM, FAINT = "#222c3b", "#eaf0f7", "#93a0b4", "#5d6a7e"

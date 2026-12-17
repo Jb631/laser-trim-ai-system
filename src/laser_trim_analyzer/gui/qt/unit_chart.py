@@ -1,7 +1,7 @@
 """A unit's document: the app's own print-ready chart (export/unit_chart.py), shown and saved.
 
-One drawing for the screen, the saved file and the PDF -- the V6 chart window saves this same
-figure. A trimmed unit carries its linked final test beside the trim trace when there is one.
+One drawing for the screen, the saved file and the PDF; the track and its grading come from
+core/unit_track. A trimmed unit carries its linked final test beside the trim trace when there is one.
 `unit_figure` needs no window (tests/test_qt_pages.py); the dialog only shows what it returns.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ def unit_figure(db, rec: dict, track_id: Optional[str] = None) -> Tuple[Optional
     (gui/qt/model_data: {"kind": "trim" | "final_test", ...}). (None, None, why) when the row has
     no stored sweep to draw."""
     from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
-    from laser_trim_analyzer.gui.v6.widgets import unit_chart_modal as ucm
+    from laser_trim_analyzer.core import unit_track as ucm
     if rec.get("kind") == "final_test":
         data = ucm.load_ft_track(db, rec["final_test_id"], track_id)
         if not data or not data.get("error_data"):

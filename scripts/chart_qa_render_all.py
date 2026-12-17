@@ -246,7 +246,7 @@ def render_unit_charts(db, out: Path, manifest: list) -> None:
     from laser_trim_analyzer.database.models import AnalysisResult as DBAR
 
     # ---- 5. Unit modal chart + print export ----
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         load_unit_track, compute_fail_points, unit_document_meta, _day_or_none)
     from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
 

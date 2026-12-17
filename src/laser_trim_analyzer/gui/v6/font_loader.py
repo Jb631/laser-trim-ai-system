@@ -23,7 +23,7 @@ from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-FONT_DIR = Path(__file__).resolve().parent / "fonts"
+FONT_DIR = Path(__file__).resolve().parent.parent / "qt" / "fonts"      # moved 2026-12-17
 FILES = ("IBMPlexSans-Regular.ttf", "IBMPlexSans-Medium.ttf",
          "IBMPlexMono-Regular.ttf", "IBMPlexMono-Medium.ttf",
          # Titles: page titles, model names, the app's name (James picked it, 2026-10-04).

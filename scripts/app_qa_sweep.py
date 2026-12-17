@@ -2495,7 +2495,7 @@ def check_ft_overlay_shifted_origin(db, raw, want: int = 25) -> None:
     """
     import json as _json
     from laser_trim_analyzer.core.ft_overlay import MIN_MATCH_CONFIDENCE, load_ft_overlay
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import load_unit_track
+    from laser_trim_analyzer.core.unit_track import load_unit_track
 
     def arr(text_):
         try:
@@ -6056,7 +6056,7 @@ def main() -> int:
     # "Fail Points: N" beside "Linearity Pass: YES" (2026-08-31, found on
     # 8415-1 SN 26). Weak assertions are forbidden in this sweep.
     with _guard("verdict consistency") as verdict:
-        from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+        from laser_trim_analyzer.core.unit_track import (
             compute_fail_points, unmeasured_points)
         from laser_trim_analyzer.export.unit_chart import (
             build_unit_export_figure, corrected_errors)
@@ -6257,7 +6257,7 @@ def main() -> int:
     with _guard("trim/FT overlay"):
         from laser_trim_analyzer.core.ft_overlay import (
             MIN_MATCH_CONFIDENCE, load_ft_overlay)
-        from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import load_unit_track
+        from laser_trim_analyzer.core.unit_track import load_unit_track
 
         ov_rows = raw.execute(
             "SELECT DISTINCT f.linked_trim_id "
@@ -6711,7 +6711,7 @@ def main() -> int:
         check("trim necessity: helper reconciles with raw SQL", False,
               f"{type(e).__name__}: {e}")
     try:
-        from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import load_ft_track
+        from laser_trim_analyzer.core.unit_track import load_ft_track
         ft_id = raw.execute("""SELECT final_test_id FROM final_test_tracks
                                WHERE position_data IS NOT NULL LIMIT 1""").fetchone()
         if ft_id:
@@ -6730,7 +6730,7 @@ def main() -> int:
     # INFEASIBLE. A feasible one means the verdict and the data disagree. ----
     try:
         import json as _json
-        from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+        from laser_trim_analyzer.core.unit_track import (
             compute_offset_feasibility)
         sample = raw.execute("""
             SELECT t.error_data, t.upper_limits, t.lower_limits

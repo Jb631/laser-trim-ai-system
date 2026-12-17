@@ -121,7 +121,7 @@ def test_offset_feasibility_opposing_points():
     """The 7845 case (James, 2026-07-14): one visible fail point that 'looks
     adjustable', but an opposing point already near the OTHER limit makes any
     clearing offset impossible. The note must name both binding points."""
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         _offset_verdict_note, compute_fail_points, compute_offset_feasibility)
 
     #                 pt0    pt1(fail low)  pt2(near upper)
@@ -141,7 +141,7 @@ def test_offset_feasibility_opposing_points():
 def test_offset_feasibility_fixable_flags_inconsistency():
     """If a clearing offset EXISTS while fail points are recorded, that is a
     data/verdict inconsistency and must be said loudly, never hidden."""
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         _offset_verdict_note, compute_fail_points)
 
     errors = [0.000, -0.070, 0.010]        # o = +0.03 clears everything
@@ -154,7 +154,7 @@ def test_offset_feasibility_fixable_flags_inconsistency():
 
 
 def test_offset_note_absent_on_passing_unit():
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import _offset_verdict_note
+    from laser_trim_analyzer.core.unit_track import _offset_verdict_note
     note, binding = _offset_verdict_note([], [0.0], [0.05], [-0.05])
     assert note is None and binding is None
 
@@ -163,7 +163,7 @@ def test_offset_zero_width_window_is_boundary_riding_not_inconsistency():
     """The 7965 SN 367 case: the ONLY clearing offset parks two points
     exactly ON their limits (window width 0). That is a legitimate FAIL and
     must read as boundary-riding — never as 'data inconsistency'."""
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         _offset_verdict_note, compute_fail_points)
 
     # pt1 needs o >= 0.02 exactly; pt2 allows o <= 0.02 exactly.
@@ -182,7 +182,7 @@ def test_load_ft_track_returns_sweep(tmp_path):
     from laser_trim_analyzer.database.manager import DatabaseManager
     from laser_trim_analyzer.database.models import (
         FinalTestResult as DBFT, FinalTestTrack as DBFTT, StatusType)
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         compute_fail_points, load_ft_track)
 
     db = DatabaseManager(tmp_path / "ftc.db")
@@ -223,7 +223,7 @@ def test_ft_reconciled_verdict_keeps_station_fail_visible(tmp_path):
     from laser_trim_analyzer.database.manager import DatabaseManager
     from laser_trim_analyzer.database.models import (
         FinalTestResult as DBFT, FinalTestTrack as DBFTT, StatusType)
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         ft_reconciled_verdict, load_ft_track)
 
     db = DatabaseManager(tmp_path / "ftr.db")

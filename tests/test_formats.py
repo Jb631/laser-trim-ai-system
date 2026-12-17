@@ -1,7 +1,7 @@
 """One date format on every screen (finish pass, 2026-10-04)."""
 from datetime import date, datetime
 
-from laser_trim_analyzer.gui.v6 import formats as F
+from laser_trim_analyzer.core import formats as F
 
 
 def test_one_way_to_write_a_date_whatever_it_arrives_as():

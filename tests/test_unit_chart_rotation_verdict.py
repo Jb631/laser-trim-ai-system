@@ -56,7 +56,7 @@ def test_compute_fail_points_applies_theory_rotation():
 
     Fails if compute_fail_points grades on `error + offset` alone.
     """
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import compute_fail_points
+    from laser_trim_analyzer.core.unit_track import compute_fail_points
 
     # Sanity: the offset-only reading is the WRONG answer we must not produce.
     assert compute_fail_points(_ERRORS, _UPPER, _LOWER,
@@ -72,7 +72,7 @@ def test_compute_fail_points_rotation_still_catches_real_violations():
 
     Fails if compute_fail_points ignores the arrays once k is non-zero.
     """
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import compute_fail_points
+    from laser_trim_analyzer.core.unit_track import compute_fail_points
 
     errors = list(_ERRORS)
     errors[2] = -0.30  # nothing this offset/k pair can rescue
@@ -87,7 +87,7 @@ def test_compute_fail_points_ignores_rotation_without_theory():
 
     Fails if the renderer applies k against a missing/short theory array.
     """
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import compute_fail_points
+    from laser_trim_analyzer.core.unit_track import compute_fail_points
 
     assert compute_fail_points(_ERRORS, _UPPER, _LOWER, offset=_OFFSET,
                                k=_K, theory=None) == _OFFSET_ONLY_FAILS
@@ -173,7 +173,7 @@ def test_load_unit_track_carries_rotation_terms(tmp_path):
     from laser_trim_analyzer.database.manager import DatabaseManager
     from laser_trim_analyzer.database.models import (
         AnalysisResult as DBAR, TrackResult as DBTR, StatusType, SystemType)
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import load_unit_track
+    from laser_trim_analyzer.core.unit_track import load_unit_track
 
     db = DatabaseManager(tmp_path / "rot.db")
     when = datetime(2026, 7, 14)
@@ -229,7 +229,7 @@ def test_unmeasured_in_band_point_is_counted_as_a_fail():
 
     Fails while compute_fail_points lets NaN slip through its comparisons.
     """
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import compute_fail_points
+    from laser_trim_analyzer.core.unit_track import compute_fail_points
 
     fp = compute_fail_points(_NAN_ERRORS, _NAN_UPPER, _NAN_LOWER)
     assert fp == [3, 6]
@@ -239,7 +239,7 @@ def test_unmeasured_in_band_point_is_counted_as_a_fail():
 def test_unmeasured_points_helper_names_only_the_unmeasured():
     """The renderer needs the unmeasured subset separately: it is drawn with
     its own marker (no y value to place an X at)."""
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import unmeasured_points
+    from laser_trim_analyzer.core.unit_track import unmeasured_points
 
     assert unmeasured_points(_NAN_ERRORS, _NAN_UPPER, _NAN_LOWER) == [3]
 
@@ -247,7 +247,7 @@ def test_unmeasured_points_helper_names_only_the_unmeasured():
 def test_unmeasured_outside_the_graded_band_stays_excluded():
     """No limits at that index = the analyzer never graded it. Mirror that
     exactly: not counted, and not drawn."""
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         compute_fail_points, unmeasured_points)
 
     for absent in (None, _NAN):
@@ -265,7 +265,7 @@ def test_unmeasured_classification_follows_the_correction():
     A NaN error stays NaN through `error + theory*k + offset`, so it is
     unmeasured at any offset; a measured point can move in or out of band.
     """
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         compute_fail_points, unmeasured_points)
 
     # +0.03 pushes index 6 (0.05) further out and lifts nothing into failure.
@@ -278,7 +278,7 @@ def test_export_document_marks_names_and_counts_unmeasured_points():
     """The print document must mark the unmeasured point at its real x, name
     it in the legend, and say how many there are — never drop it silently."""
     from laser_trim_analyzer.export.unit_chart import build_unit_export_figure
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import compute_fail_points
+    from laser_trim_analyzer.core.unit_track import compute_fail_points
 
     data = {
         "position_data": [float(i) for i in range(8)],
@@ -328,7 +328,7 @@ def test_screen_chart_marks_unmeasured_points_distinctly():
     """The on-screen chart marks them too, apart from the red fail X, and
     without inventing a y value."""
     import customtkinter as ctk
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         compute_fail_points, unmeasured_points)
 
     root = ctk.CTk()
@@ -415,7 +415,7 @@ def test_verdict_note_explains_unmeasured_instead_of_blaming_the_offset():
     only on unmeasured points produced the alarming "an offset WOULD clear
     every point — reprocess" note.
     """
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         _offset_verdict_note, compute_fail_points)
 
     errors = [0.0, 0.0, _NAN, 0.0]
@@ -437,7 +437,7 @@ def test_loaded_track_reproduces_stored_analyzer_verdict(tmp_path):
     from laser_trim_analyzer.database.manager import DatabaseManager
     from laser_trim_analyzer.database.models import (
         AnalysisResult as DBAR, TrackResult as DBTR, StatusType, SystemType)
-    from laser_trim_analyzer.gui.v6.widgets.unit_chart_modal import (
+    from laser_trim_analyzer.core.unit_track import (
         compute_fail_points, load_unit_track)
 
     db = DatabaseManager(tmp_path / "rot2.db")
