@@ -90,8 +90,13 @@ def main() -> int:
           f"{rm['new_matches']:,} newly linked, {rm['unchanged']:,} unchanged "
           f"({time.time() - t1:.1f}s)")
 
-    print(f"done in {time.time() - t0:.1f}s — verify with:\n"
-          f"    python scripts/app_qa_sweep.py {db_path}")
+    # The sweep REFUSES the database itself (scripts/_db_guard: it opens its target read-write),
+    # so the check is on a COPY beside it -- delete the copy when the sweep is done.
+    copy = db_path.with_name(f"{db_path.stem}.check{db_path.suffix}")
+    print(f"done in {time.time() - t0:.1f}s — to verify, sweep a COPY (the sweep refuses the "
+          f"database itself; close the app first):\n"
+          f"    python scripts/snapshot_db.py {db_path} {copy}\n"
+          f"    python scripts/app_qa_sweep.py {copy}")
     return 0
 
 

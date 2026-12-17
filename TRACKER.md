@@ -736,7 +736,10 @@ one at a time, each proven against the 645-file baseline. *Starts after B2.*
       model's unit list, the overlay and the re-work and escape figures do. It was run on a copy
       first: the full sweep there read 412 checks, 0 FAIL, and the real database's links came out
       identical to the copy's, with every table's row count unchanged and the integrity check ok.
-      If the work laptop keeps a database file of its own, it needs the same run there. What it was:
+      James ran it on the work laptop's database the same evening: exactly 748 / 1,168 / 153,234
+      (12 minutes there), so both databases are in the same state. Its closing "verify with" line
+      named the database itself, which the sweep refuses; it now names a copy made with
+      `snapshot_db.py` (`tests/test_repair_trim_ft_links.py`). What it was:
       On the rebuild
       (full sweep on a copy, 2026-09-24: 291 checks, 1 FAIL, 8 WARN) it is *trim/FT link points at
       the day's FINAL trim attempt*: **4 final-test links** point at an earlier trim attempt of
