@@ -5,7 +5,7 @@ parameter and return annotations when the function is DEFINED, and a class body'
 when the class is created. So a signature naming a class defined further down its module imports
 fine on 3.14 and raises NameError on 3.11-3.13 -- which is how `core/model_stats.py` (imported by
 the database manager, so by every page) came to refuse to import anywhere but 3.14 while
-run_v6.bat said "3.12+". The suite runs on 3.14, where the bug cannot show, so this reads the
+the launcher said "3.12+". The suite runs on 3.14, where the bug cannot show, so this reads the
 source instead: no annotation Python evaluates at definition time may name something its module
 binds only later (or only under `if TYPE_CHECKING:`), unless the module defers annotations.
 """

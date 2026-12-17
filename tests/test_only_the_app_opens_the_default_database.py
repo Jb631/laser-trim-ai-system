@@ -237,7 +237,7 @@ def _production_wiring(monkeypatch, tmp_path):
 
 
 def test_the_v6_entry_point_opens_the_configured_database(monkeypatch, tmp_path):
-    """`python -m src --v6` (run_v6.bat, launch_v6.command) -> main(): the switch goes on
+    """`python -m src --v6` (the coworker's packaged build) -> main(): the switch goes on
     before the app is built, and the real V6App opens config.database.path -- not a stand-in."""
     import laser_trim_analyzer.gui.v6.app as v6_mod
     from laser_trim_analyzer.__main__ import main
@@ -270,25 +270,23 @@ def test_the_v6_entry_point_opens_the_configured_database(monkeypatch, tmp_path)
     assert "analysis_results" in _tables(default)
 
 
-def test_the_v5_entry_point_turns_the_switch_on_before_its_pages_ask(monkeypatch, tmp_path):
-    """`python -m src` (run_v5.bat). Every V5 page reaches its database through
-    `get_database()`; the stand-in does exactly that from its constructor."""
-    import laser_trim_analyzer.app as v5_mod
+def test_the_default_entry_point_turns_the_switch_on_before_the_new_screens_ask(monkeypatch, tmp_path):
+    """`python -m src` (run_new.bat, launch_new.command): the new screens. Their window reaches
+    the database through `get_database()`; the stand-in does exactly that, as run() would."""
+    import laser_trim_analyzer.gui.qt.app as qt_app
     from laser_trim_analyzer.__main__ import main
 
     default = _production_wiring(monkeypatch, tmp_path)
     seen = {}
 
-    class _LikeTheV5Pages:
-        def __init__(self, config):
-            seen["path"] = Path(mgr.get_database().get_database_path())
+    def _like_the_new_screens(config):
+        seen["path"] = Path(mgr.get_database().get_database_path())
+        return 0
 
-        def run(self):
-            pass
-
-    monkeypatch.setattr(v5_mod, "LaserTrimApp", _LikeTheV5Pages)
+    monkeypatch.setattr(qt_app, "run", _like_the_new_screens)
     monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer"])
-    main()
+    with pytest.raises(SystemExit):
+        main()
     assert seen["path"] == default
 
 

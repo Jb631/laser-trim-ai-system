@@ -1301,8 +1301,13 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
       - [x] A model's page has "Inspections & returns": every log row counted under it, newest
         first, following the period; the model export carries the same list as a sheet
         (`core/quality_logs.model_table`, one body). A cell cut short shows in full on hover.
-      - [ ] One launcher: `run_new.bat` / `launch_new.command`; the V5 screens and the classic
-        launchers retired. The V6 CODE stays only because the coworker's .exe is built from it.
+      - [x] One launcher: `python -m src` IS the app (`run_new.bat` / `launch_new.command`, which
+        no longer pass `--qt`; it is still accepted). `run_v6.bat`, `run_v5.bat` and
+        `launch_v6.command` are gone; `scripts\build_exe.ps1` asks for `run_new.bat`'s .venv. A
+        packaged build starts the V6 screens whatever it is asked -- it carries no Qt. `--v6` stays,
+        with no launcher, for that build (`tests/test_spec3a_shell.py`).
+      - [ ] The V5 screens' code goes (nothing starts it now). The V6 CODE stays only because the
+        coworker's .exe is built from it.
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30
 
@@ -1311,7 +1316,7 @@ large batches". James copies what she needs onto her computer himself: "i dont w
 db", and "i dont want to make her some other kind of copy i was just going to give her the app". So:
 the same app, packaged; a full copy of the database and his `config.yaml` (prices included) placed
 beside it by hand; no special variant and no data-copying machinery. His own deployment stays
-`git pull` + `run_v6.bat`. Steps: `BRING_TO_WORK.md`, 2026-09-30.
+`git pull` + `run_v6.bat` (`run_new.bat` since 2026-12-17, K7). Steps: `BRING_TO_WORK.md`, 2026-09-30.
 
 - [x] **I1 · A copied `data` folder opens where it lands (`36be9ac`).** His `config.yaml` names
       `C:\dev\laser-trim-ai-system\data\analysis.db`. On another Windows computer that file is not

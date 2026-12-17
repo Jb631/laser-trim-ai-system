@@ -1,9 +1,11 @@
 @echo off
-REM Laser Trim Analyzer -- the NEW screens (2026-12-16). Windows launcher (work machine).
-REM Same folder, same .venv, same database and settings as run_v6.bat, which still starts the
-REM classic screens. No hardcoded paths: runs from wherever this folder lives.
-REM Needs Python 3.12 or newer on PATH for a first run (see run_v6.bat), and one-time
-REM internet/proxy access for pip.
+REM Laser Trim Analyzer -- Windows launcher (work machine). The ONE launcher since 2026-12-17:
+REM the old run_v6.bat and run_v5.bat are gone (James: "i dont want 2 or 3 apps living inside
+REM each other"). No hardcoded paths: runs from wherever this folder lives.
+REM First run: creates .venv and installs the pinned libraries. Needs Python 3.12 or newer on
+REM PATH: the pinned numpy 2.5.2 and scipy 1.18.1 require 3.12. Tested 2026-09-26: the whole test
+REM gate on 3.14 with this pinned set. Needs one-time internet/proxy access for pip.
+REM scripts\build_exe.ps1 (the coworker's .exe) builds from the .venv this makes.
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
@@ -24,13 +26,13 @@ if errorlevel 1 (
     .venv\Scripts\python -m pip install PySide6-Essentials==6.12.1 shiboken6==6.12.1 || goto :err
 )
 
-echo Starting Laser Trim Analyzer ^(new screens^)...
-.venv\Scripts\python -m src --qt
+echo Starting Laser Trim Analyzer...
+.venv\Scripts\python -m src
 if errorlevel 1 goto :err
 exit /b 0
 
 :err
 echo.
 echo Something went wrong - read the message above. The app also logs to
-echo data\laser_trim.log inside this folder. run_v6.bat still starts the classic screens.
+echo data\laser_trim.log inside this folder.
 pause

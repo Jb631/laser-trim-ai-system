@@ -255,7 +255,7 @@ def test_a_packaged_build_says_nothing_when_the_config_already_means_beside_the_
 
 
 def test_from_source_the_owners_configured_database_is_still_followed(tmp_path, monkeypatch):
-    """Not packaged (run_v6.bat): case 1 is unchanged -- his laptop opens what his config names."""
+    """Not packaged (run_new.bat): case 1 is unchanged -- his laptop opens what his config names."""
     app = _app(tmp_path, monkeypatch)
     (app / "data" / "analysis.db").write_bytes(b"beside the app")
     elsewhere = tmp_path / "the_owners_folder"

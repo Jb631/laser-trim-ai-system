@@ -1,8 +1,8 @@
 """The packaged app's entry script -- what `LaserTrimAnalyzer.exe` runs.
 
 PyInstaller builds the .exe from this file (`packaging/laser_trim_v6.spec`). It is the packaged
-twin of `run_v6.bat`'s `python -m src --v6`: the same `main()`, with the V6 UI forced. Any other
-argument passes through -- `LaserTrimAnalyzer.exe --check` is the self-check the build runs.
+twin of `python -m src --v6` -- the V6 screens; James runs `run_new.bat`, the app's own -- the
+same `main()`, with the V6 UI forced. Any other argument passes through -- `LaserTrimAnalyzer.exe --check` is the self-check the build runs.
 
 Three things happen before the app's own code is even imported, in this order:
 

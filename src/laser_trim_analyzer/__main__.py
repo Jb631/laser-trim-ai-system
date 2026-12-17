@@ -1,7 +1,8 @@
 """
-Laser Trim Analyzer v3 - Entry Point
+Laser Trim Analyzer - Entry Point
 
-Run with: python -m laser_trim_analyzer
+Run with: python -m src  (run_new.bat on Windows, launch_new.command on the Mac): the app's
+screens (gui/qt). `--v6` starts the V6 screens, which the coworker's packaged build carries.
 """
 
 import sys
@@ -81,7 +82,8 @@ logger = logging.getLogger(__name__)
 
 
 def main():
-    """Entry point. Default = V5 LaserTrimApp; --v6 = V6App (Spec 3a+); --qt = the new screens."""
+    """Entry point. Default = the app's screens (gui/qt); --v6 = the V6 screens (V6App), which a
+    packaged build always starts. --qt is still accepted and means the default."""
     # FIRST, before anything is read, opened or built. In a packaged build
     # (PyInstaller) a spawned child process is a second run of this same
     # executable; freeze_support() recognises that run, becomes the worker it
@@ -95,14 +97,15 @@ def main():
         # No window, no app database, nothing written beside the app but the
         # result: every step a packaged build can be incomplete in, by name.
         sys.exit(selfcheck.main(sys.argv[1:]))
-    use_v6 = "--v6" in sys.argv
     packaged = getattr(sys, "frozen", False)
-    # --qt = the new screens (gui/qt, 2026-12-16). A packaged build does not carry them (it is the
-    # V6 screens, without Qt): asked for there, it says so and starts what it has.
-    use_qt = "--qt" in sys.argv
-    if use_qt and packaged:
-        logger.warning("This packaged build carries the V6 screens only; --qt is not in it. Starting V6.")
-        use_qt, use_v6 = False, True
+    # ONE app (James, 2026-12-17: "i dont want 2 or 3 apps living inside each other"): the screens
+    # in gui/qt, with no flag. The classic V5 screens are gone. --v6 starts the V6 screens, which is
+    # what the coworker's packaged build carries -- it has no Qt, so a build starts V6 whatever it
+    # is asked, and says so when it was asked for the other. (--qt, which run_new.bat passes, is
+    # the default and still accepted.)
+    use_v6 = packaged or "--v6" in sys.argv
+    if packaged and "--v6" not in sys.argv:
+        logger.warning("This packaged build carries the V6 screens only. Starting V6.")
 
     # Environment self-check (work incident 2026-07-10: a different pydantic
     # at work silently changed validation behavior and killed a full day of
@@ -120,9 +123,9 @@ def main():
                "names what is missing)." if packaged else
                "library versions on this machine "
                "differ from the tested set. Reinstall with: pip install -r "
-               "requirements-pinned.txt  (delete .venv and relaunch run_v6.bat "
+               "requirements-pinned.txt  (delete .venv and relaunch run_new.bat "
                "to rebuild it pinned)."), exc_info=True)
-    logger.info(f"Starting Laser Trim Analyzer (UI: {'new screens' if use_qt else 'V6' if use_v6 else 'V5'})...")
+    logger.info(f"Starting Laser Trim Analyzer (UI: {'V6' if use_v6 else 'the app screens'})...")
     # Which build this is, once, when it is a packaged one (build_info.txt
     # beside the .exe, written by scripts/build_exe.ps1). From source there is
     # no stamp and nothing is said.
@@ -139,22 +142,18 @@ def main():
         # naming it: its pages and the processor reach it through
         # get_database(). Anything else that tries is refused (manager.py).
         allow_default_database()
-        if use_qt:
-            try:
-                from laser_trim_analyzer.gui.qt.app import run
-            except ImportError as e:
-                logger.error(f"The new screens need PySide6, and it did not import: {e}")
-                logger.error("run_new.bat installs it by itself (the version is pinned in "
-                             "requirements-pinned.txt). run_v6.bat starts the classic screens meanwhile.")
-                sys.exit(1)
-            sys.exit(run(config))
         if use_v6:
             from laser_trim_analyzer.gui.v6.app import V6App
-            app = V6App(config)
-        else:
-            from laser_trim_analyzer.app import LaserTrimApp
-            app = LaserTrimApp(config)
-        app.run()
+            V6App(config).run()
+            return
+        try:
+            from laser_trim_analyzer.gui.qt.app import run
+        except ImportError as e:
+            logger.error(f"The app's screens need PySide6, and it did not import: {e}")
+            logger.error("run_new.bat installs it by itself (the version is pinned in "
+                         "requirements-pinned.txt). `python -m src --v6` starts the V6 screens meanwhile.")
+            sys.exit(1)
+        sys.exit(run(config))
     except ImportError as e:
         logger.error(f"Import error: {e}")
         logger.error("This packaged build is missing a module: it needs a new build "

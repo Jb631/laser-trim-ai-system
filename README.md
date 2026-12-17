@@ -65,16 +65,18 @@ source .venv/bin/activate   # Linux/Mac
 pip install -e .
 
 # Run the application
-python src/__main__.py
+python -m src
 ```
 
-### Deployed Executable (Windows)
+### Windows (the work machine)
 
 ```bash
-run_v6.bat
+run_new.bat
 ```
 
-This creates a versioned folder (e.g., `LaserTrimAnalyzer-v5.0.0-YYYYMMDD/`) ready for distribution.
+The first run creates `.venv` with the pinned libraries (`requirements-pinned.txt`); every run after
+that starts the app. A packaged `.exe` of the V6 screens, for one coworker, is built at work with
+`scripts\build_exe.ps1` (see `BRING_TO_WORK.md`).
 
 ## Project Structure
 

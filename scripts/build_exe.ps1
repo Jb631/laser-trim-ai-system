@@ -5,7 +5,7 @@
 #       powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1 -Console     (debug build)
 #
 # What it does, in order:
-#   1. refuses anywhere but Windows, and without the app's own .venv (run_v6.bat makes it);
+#   1. refuses anywhere but Windows, and without the app's own .venv (run_new.bat makes it);
 #   2. refuses if dist\LaserTrimAnalyzer already holds a "data" folder (a build replaces that
 #      whole folder, and this script never deletes data);
 #   3. installs PyInstaller into .venv if it is missing -- THIS DOWNLOADS FROM PyPI -- and stops
@@ -38,7 +38,7 @@ Set-Location -LiteralPath $root
 
 $py = Join-Path $root '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $py)) {
-    Write-Host 'There is no .venv in this folder. Run run_v6.bat once first: it creates .venv with the pinned libraries.'
+    Write-Host 'There is no .venv in this folder. Run run_new.bat once first: it creates .venv with the pinned libraries.'
     exit 1
 }
 

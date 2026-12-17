@@ -38,14 +38,12 @@
 ## Commands
 
 ```bash
-# Run the NEW screens (PySide6, 2026-12-16)   Windows: run_new.bat   Mac: launch_new.command
-python -m src --qt
-
-# Run V6 UI (the classic screens)   Windows: run_v6.bat   Mac: launch_v6.command
-python -m src --v6
-
-# Run V5 classic UI (fallback)  Windows: run_v5.bat   Mac: launch_app.command
+# Run the app (the PySide6 screens; the ONE app since 2026-12-17)   Windows: run_new.bat   Mac: launch_new.command
 python -m src
+
+# The V6 screens -- what the coworker's packaged .exe carries (it starts them whatever it is asked).
+# No launcher: James runs one app ("i dont want 2 or 3 apps living inside each other", 2026-12-17).
+python -m src --v6
 
 # Install dependencies
 pip install -e .
@@ -94,8 +92,8 @@ src/laser_trim_analyzer/
 2. **All features must work** - No partial implementations
 3. **Self-contained deployment** - No external config files
 4. **Keep it simple** - Avoid over-engineering
-5. **James's own deployment stays git pull + pinned venv** (run_v6.bat; James,
-   2026-07-16) — do not propose replacing it. **A packaged .exe exists for a
+5. **James's own deployment stays git pull + pinned venv** (run_new.bat since
+   2026-12-17, run_v6.bat before it; James, 2026-07-16) — do not propose replacing it. **A packaged .exe exists for a
    coworker only** (James, 2026-09-30): he builds it AT WORK with
    `scripts\build_exe.ps1` (PyInstaller, a folder, never onefile) and hands it
    over with a COPY of `data\analysis.db` + `data\config.yaml`. Rules that came

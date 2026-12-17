@@ -30,11 +30,11 @@
 ## Commands
 
 ```bash
-# Run V6 UI (daily driver)      Windows: run_v6.bat   Mac: launch_v6.command
-python -m src --v6
-
-# Run V5 classic UI (fallback)  Windows: run_v5.bat   Mac: launch_app.command
+# Run the app (the PySide6 screens)   Windows: run_new.bat   Mac: launch_new.command
 python -m src
+
+# The V6 screens -- what the coworker's packaged .exe carries
+python -m src --v6
 
 # Install dependencies
 pip install -e .

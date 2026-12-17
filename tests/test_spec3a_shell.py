@@ -899,19 +899,45 @@ def test_main_v6_flag_uses_v6app(monkeypatch, tmp_path):
     fake_v6.assert_called_once(); fake_v5.assert_not_called()
 
 
-def test_main_default_uses_v5(monkeypatch, tmp_path):
+def test_main_default_starts_the_new_screens(monkeypatch, tmp_path):
+    """`python -m src` with no flag is the new screens (James, 2026-12-17: "i dont want 2 or 3
+    apps living inside each other"). The classic V5 screens are gone; --v6 stays for the
+    coworker's packaged build."""
     import sys
     from unittest.mock import MagicMock
-    import laser_trim_analyzer.app as v5_mod
+    import laser_trim_analyzer.gui.qt.app as qt_app
     import laser_trim_analyzer.gui.v6.app as v6_mod
-    fake_v5, fake_v6 = MagicMock(), MagicMock()
-    monkeypatch.setattr(v5_mod, "LaserTrimApp", fake_v5)
+    fake_v6, started = MagicMock(), []
     monkeypatch.setattr(v6_mod, "V6App", fake_v6)
+    monkeypatch.setattr(qt_app, "run", lambda config: started.append(config) or 0)
     monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer"])
     from laser_trim_analyzer.config import Config
     cfg = Config(); cfg.database.path = tmp_path / "t.db"
     import laser_trim_analyzer.config as cmod
     monkeypatch.setattr(cmod, "get_config", lambda: cfg)
     from laser_trim_analyzer.__main__ import main
-    main()
-    fake_v5.assert_called_once(); fake_v6.assert_not_called()
+    with pytest.raises(SystemExit) as stop:
+        main()
+    assert stop.value.code == 0 and started == [cfg]
+    fake_v6.assert_not_called()
+
+
+def test_a_packaged_build_starts_v6_whatever_it_is_asked(monkeypatch, tmp_path):
+    """The coworker's .exe carries the V6 screens and no Qt: with no flag, or --qt, it starts V6."""
+    import sys
+    from unittest.mock import MagicMock
+    import laser_trim_analyzer.gui.qt.app as qt_app
+    import laser_trim_analyzer.gui.v6.app as v6_mod
+    from laser_trim_analyzer.config import Config
+    import laser_trim_analyzer.config as cmod
+    from laser_trim_analyzer.__main__ import main
+    for argv in (["LaserTrimAnalyzer"], ["LaserTrimAnalyzer", "--qt"]):
+        fake_v6 = MagicMock()
+        monkeypatch.setattr(v6_mod, "V6App", fake_v6)
+        monkeypatch.setattr(qt_app, "run", MagicMock(side_effect=AssertionError("Qt in a build")))
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "argv", argv)
+        cfg = Config(); cfg.database.path = tmp_path / "t.db"
+        monkeypatch.setattr(cmod, "get_config", lambda: cfg)
+        main()
+        fake_v6.assert_called_once()

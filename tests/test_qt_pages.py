@@ -132,8 +132,13 @@ def test_the_launcher_and_the_pinned_set_carry_the_new_screens_library():
     import PySide6
     assert f"PySide6-Essentials=={PySide6.__version__}" in pinned       # home and work run the same Qt
     bat = (root / "run_new.bat").read_text()
-    assert f"PySide6-Essentials=={PySide6.__version__}" in bat and "-m src --qt" in bat
+    starts = [ln.strip() for ln in bat.splitlines() if ln.strip().startswith(".venv\\Scripts\\python -m src")]
+    assert f"PySide6-Essentials=={PySide6.__version__}" in bat and starts == [".venv\\Scripts\\python -m src"]
     assert bat.isascii()
+    # One app, one launcher a system (James, 2026-12-17: "i dont want 2 or 3 apps living inside each other").
+    # (launch_app.command is a local, git-ignored file on the Mac; it runs `python -m src`, so the app.)
+    gone = [n for n in ("run_v6.bat", "run_v5.bat", "launch_v6.command") if (root / n).exists()]
+    assert gone == [], gone
 
 
 def test_the_overview_shows_the_apps_unit_yields_and_one_row_per_model(win):
@@ -490,7 +495,7 @@ def test_the_entry_point_starts_the_new_screens_on_the_apps_own_database(monkeyp
         return 0
     monkeypatch.setattr(mgr, "_default_database_allowed", False)     # put back after the test, whatever main() does
     monkeypatch.setattr(qt_app, "run", fake_run)
-    monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer", "--qt"])
+    monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer"])                # no flag: the new screens
     with pytest.raises(SystemExit) as stop:
         main()
     assert stop.value.code == 0 and seen["allowed"] is True and seen["config"] is not None

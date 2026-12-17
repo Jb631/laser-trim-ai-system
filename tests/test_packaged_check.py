@@ -336,10 +336,10 @@ def test_the_data_step_says_so_when_the_database_is_not_the_one_beside_the_app(m
 def _no_window(monkeypatch):
     """Neither UI can be built: a `--check` that fell through to the app would fail here, at
     once, instead of opening a real window and waiting in its event loop."""
-    import laser_trim_analyzer.app as v5_mod
+    import laser_trim_analyzer.gui.qt.app as qt_app
     import laser_trim_analyzer.gui.v6.app as v6_mod
     monkeypatch.setattr(v6_mod, "V6App", MagicMock(side_effect=AssertionError("a window")))
-    monkeypatch.setattr(v5_mod, "LaserTrimApp", MagicMock(side_effect=AssertionError("a window")))
+    monkeypatch.setattr(qt_app, "run", MagicMock(side_effect=AssertionError("a window")))
 
 
 def test_main_with_check_runs_the_check_and_never_the_app_or_its_database(
