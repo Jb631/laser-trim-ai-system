@@ -50,6 +50,9 @@ take it from a screen running this version.
 (`data/analysis.before-relink.db`, byte-for-byte the database before; delete it once you are
 satisfied). The one-time re-link ran: 408 final tests moved to their own letter's trim, 114
 unlinked, 209 linked; no other table changed, and the database checks sound. Every page loaded.
+Later the same day, also with your go, D3's repair ran on it (second backup:
+`data/analysis.before-d3-repair.db`): 748 final-test links re-pointed, 1,168 newly linked, none
+removed. The QA sweep has no red line left.
 
 **New on 2026-10-04 — option B and the finish pass (J8).** With TMOG open you said "this is an
 example of a finished peice of solftware", then picked B. The Overview is now a list of models
@@ -103,7 +106,7 @@ that rested on a final-test verdict has been re-derived on it (B3).
 | **A. Processing speed** | A3/A4/A5 shipped 2026-09-25/26 (batched saves; worker processes; workers that come back) — every stored row identical | your two-minute run and the save probe at work (A6) say what the laptop gains |
 | **B. More useful information** | rebuild done; the findings catalogue complete — 11 analyzers (B6, 2026-09-25); laser 1's TrimVolts captured | the back-fill (James, optional) → B7 cut-length model |
 | **C. Review and refactor** | C1 done; C2 steps 1–6 done 2026-09-25 (`manager.py` 10,000 → 6,900 lines, moved not changed) | — (§7 says stop there; small candidates below) |
-| **D. Checks at the shop** | D1, D3, D4, D5, D6, D7 open | James |
+| **D. Checks at the shop** | D1, D4, D5, D6, D7 open (D3 done 2026-12-17) | James |
 | **E. Backlog upload** | shipped (E1) | — |
 | **F. Facelift** | steps 1 and 2 shipped; F4 follow-ups shipped | F5 "Inactive" models (+ F4's review gaps) — Claude |
 | **G. Parse fixes** | all built, reviewed and pushed (`422da7a`) | — (the back-fill is yours, optional) |
@@ -140,8 +143,8 @@ column (`track2_parameters`) in seconds.
 **New since 2026-09-23** — D4 (what the old template's `Start Point` / `End point` means), D5 (what
 "Micro-Lin max. error slope" is for), D6 (were the 8506A/8506B limits loosened by ECN?), D7 (the work
 laptop's screen resolution and Windows scaling), D8 (which element 8397-2's "Section 3_0 Test" files
-test) — all in section D. Plus D1 (which 8232-1 limit table is the intended one), D3 (the QA sweep's one remaining
-red line) and H4 (retire V5).
+test) — all in section D. Plus D1 (which 8232-1 limit table is the intended one) and H4 (retire V5). D3 is done
+(2026-12-17).
 
 **Still open from 2026-09-20** (none answered yet):
 
@@ -723,7 +726,18 @@ one at a time, each proven against the 645-file baseline. *Starts after B2.*
       February 2016, many minutes apart on the same day — laser SETUP runs for a new model.
       They carry the parameter, notes and report sheets but no sweep sheet at all. The
       production variant 8706-3 has its `SEC1 TRK1` sheets and parses.
-- [ ] **D3 · The QA sweep's one remaining red line — yours to run or leave.** On the rebuild
+- [x] **D3 · The QA sweep's one remaining red line — DONE 2026-12-17 on the Mac's database (the
+      current work database), with James's go.** Backup first (`data/analysis.before-d3-repair.db`,
+      byte-for-byte the database before; delete it once satisfied). `repair_trim_ft_links.py` ran in
+      4 minutes: 748 links re-pointed — the 4 below, 741 to a later trim of the same unit on a later
+      day (mostly 2011-2016 final tests, 21 from 2026), 3 to another serial or name the matcher now
+      prefers — and 1,168 final tests that had no link got one (each to a trim within 30 days
+      before the test, mostly 2012-2013); none removed. Yields and dollars do not read links; a
+      model's unit list, the overlay and the re-work and escape figures do. It was run on a copy
+      first: the full sweep there read 412 checks, 0 FAIL, and the real database's links came out
+      identical to the copy's, with every table's row count unchanged and the integrity check ok.
+      If the work laptop keeps a database file of its own, it needs the same run there. What it was:
+      On the rebuild
       (full sweep on a copy, 2026-09-24: 291 checks, 1 FAIL, 8 WARN) it is *trim/FT link points at
       the day's FINAL trim attempt*: **4 final-test links** point at an earlier trim attempt of
       the same unit on the same day. The remedy exists — `.\.venv\Scripts\python
@@ -1387,6 +1401,8 @@ final yield at final test.
 every figure -- the dollars column included -- without a sideways scroll, down to a 1280 x 720
 window. The new screens opened on the Mac's real database (backup first; the re-link moved 408
 links). And K6: the dollars lost at final test charge each failed unit once, on every screen.
+Then D3, with James's go: the final-test links repaired on the same database (748 re-pointed, 1,168
+newly linked, none removed; backup beside it), so the QA sweep has no red line left.
 
 **2026-10-04:** in the morning, the redesign's follow-ups: each laser charted on the Overview,
 lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6). Then option B

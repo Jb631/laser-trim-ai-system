@@ -38,6 +38,11 @@
    and a model's detail ("2 units failed final test"), and the classic Dashboard's priorities
    panel ("Units failed"). A cup's or track's row says "counted under" its model. The old V5
    screens and the Excel executive summary still show their laser-trim cost, a different figure.
+9. **D3 is done** on the database at home (the current work database, 2026-12-17): the final-test
+   links were repaired. If the work laptop still has a database file of its OWN that you keep
+   using, run the same thing there once (about 4 minutes; it asks before writing; snapshot first):
+   `.\.venv\Scripts\python scripts\repair_trim_ft_links.py data\analysis.db`. If you carry
+   the home copy back, nothing to do.
 
 ## ⚡ 2026-10-04 evening — option B: the Overview as a list with its detail, a status bar, and a finish pass (pull, then look)
 
