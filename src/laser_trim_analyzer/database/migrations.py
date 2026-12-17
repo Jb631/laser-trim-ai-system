@@ -49,6 +49,10 @@ from laser_trim_analyzer.database.manager import (
 # step again, e.g. when an alias or a hand-trim model is added in core/model_names.
 MODEL_ALIASES_KEY = "model_aliases"
 MODEL_ALIASES_VERSION = "2026-10-02: " + ", ".join(f"{a}>{c}" for a, c in sorted(MODEL_ALIASES.items()))
+# 2026-12-16: final tests that name a letter after the shop number are linked to that letter's
+# trim (database/ft_matching, attempt 1b). The links made before are put right once.
+FT_PART_LINKS_KEY = "ft_part_links"
+FT_PART_LINKS_VERSION = "2026-12-16"
 HAND_TRIM_SUSPECT_KEY = "hand_trim_suspect_line"
 HAND_TRIM_SUSPECT_VERSION = "2026-10-02: 20x on " + ", ".join(sorted(HAND_TRIM_MODELS))
 
@@ -1124,6 +1128,7 @@ class MigrationsMixin:
         self._once(MODEL_ALIASES_KEY, MODEL_ALIASES_VERSION, self._merge_model_aliases)
         self._once(HAND_TRIM_SUSPECT_KEY, HAND_TRIM_SUSPECT_VERSION,
                    self._reassess_hand_trim_suspects)
+        self._once(FT_PART_LINKS_KEY, FT_PART_LINKS_VERSION, self._relink_lettered_in)
 
     def _once(self, key: str, version: str, step) -> None:
         """Run `step(session)` unless app_meta[key] already records `version`; record it after

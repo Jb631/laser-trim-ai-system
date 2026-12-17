@@ -77,12 +77,14 @@ def test_export_full_history_and_monthly(tmp_path):
 
     monthly = sheets["Monthly summary"]
     assert len(monthly) >= 6  # 8 units spaced 40 days apart span many months
-    # Customer basis (linearity yield) AND internal clean-pass, both labeled.
-    assert "Linearity yield %" in monthly.columns
-    assert "Clean pass %" in monthly.columns
+    # Linearity (the customer's requirement) AND the internal clean pass, both labelled, and
+    # both said to be shares of FILES -- the unit yields lead the sheet under their own names
+    # (tests/test_evidence_pack_units.py).
+    assert "Files that passed linearity %" in monthly.columns
+    assert "Files with a clean pass %" in monthly.columns
     assert "Mean sigma gradient" in monthly.columns
-    # Unit counts across months must total the seeded units.
-    assert int(monthly["Units"].sum()) == 8
+    # File counts across months must total the seeded files.
+    assert int(monthly["Trim files"].sum()) == 8
 
 
 def test_summary_text_uses_honest_sigma_shift(tmp_path):

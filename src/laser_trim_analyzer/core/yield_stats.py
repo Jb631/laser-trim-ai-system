@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
+from laser_trim_analyzer.core.model_names import TRACKS_ON_ONE_ELEMENT, model_of, split_part
 from laser_trim_analyzer.core.model_stats import _status_name, is_lin_passing
 
 # overall_status (StatusType) name -> yield bucket.
@@ -117,21 +118,81 @@ def _attempt_time(filename: str, file_date, row_id):
 # Until 2026-12-15 they did not: the worst-models list counted FILES (a unit trimmed three times was
 # three "units": 6607 read 59% where its units were 39%), and this module counted files marked
 # suspect that the Overview leaves out (8340: 83 units at 55% final against 63 units at 73%).
+#
+# It counts by MODEL (2026-12-16): a letter ending a stored name is a track or a cup of the model
+# named by the rest (core/model_names). 8508's four tracks are cut on one element in one visit to
+# the laser, so they are ONE unit that passes only when all four do -- counted as four "models"
+# its tracks read 70-93% where its units were 50%. Everywhere else each letter is an element of
+# its own, trimmed under its own shop numbers, so it stays a unit of its own, under its model.
+
+def _trim_names(db, model: str):
+    """(the model counted, the stored trim names that belong to it, their part letters).
+
+    `model` is a model ("8508", "7953") or a stored name ("8508-A", "7953-A"). A stored name of
+    one CUP answers for that cup alone -- it is an element. A stored name of one TRACK of a model
+    whose tracks are cut together answers for the whole model: a track on its own has no unit."""
+    from laser_trim_analyzer.database.models import AnalysisResult as DBAR
+
+    base, letter = split_part(model)
+    with db.session() as s:
+        stored = [n for (n,) in s.query(DBAR.model).filter(
+            DBAR.model.like(f"{base.split('-')[0]}%")).distinct() if n]
+    family = sorted(n for n in stored if model_of(n) == base)
+    if letter is not None and base not in TRACKS_ON_ONE_ELEMENT:
+        family = [n for n in family if split_part(n)[1] == letter]
+    parts = sorted({split_part(n)[1] for n in family} - {None})
+    return base, family, parts
+
+
+def counted_as_note(asked: str, unit_yield: dict) -> str:
+    """Words for a yield that was asked for one stored name and answers for its whole model --
+    one track of a model whose tracks are cut together has no unit of its own. "" otherwise."""
+    counted = unit_yield.get("counted_model")
+    if counted in (None, asked) or counted not in TRACKS_ON_ONE_ELEMENT:
+        return ""
+    return (f"counted for {counted} as a whole: tracks {', '.join(unit_yield.get('parts') or [])} "
+            "are one unit")
+
+
+def stored_names(db, model: str) -> dict:
+    """Every name `model` is stored under: {"model", "trim", "final_test", "smoothness", "parts"}.
+
+    The lasers file each lettered track or cup as a "model" of its own; final test files it under
+    the model. Anything that shows a MODEL (the export, a model's page) reads all of them through
+    this, so a model is one thing wherever it is looked at. Asked for one cup by its stored name,
+    "trim" is that cup alone (see _trim_names)."""
+    from laser_trim_analyzer.database.models import SmoothnessResult as DBSR
+
+    base, trim, parts = _trim_names(db, model)
+    _base, final_test = _ft_names(db, model)
+    letter = split_part(model)[1] if base not in TRACKS_ON_ONE_ELEMENT else None
+    with db.session() as s:
+        stored = [n for (n,) in s.query(DBSR.model).filter(
+            DBSR.model.like(f"{base.split('-')[0]}%")).distinct() if n]
+    smoothness = sorted(n for n in stored if model_of(n) == base
+                        and (letter is None or split_part(n)[1] in (None, letter)))
+    return {"model": base, "trim": trim, "final_test": final_test,
+            "smoothness": smoothness, "parts": parts}
+
 
 def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] = None):
     """Trim files grouped into units, then sections, then attempts in the order they were made.
 
-    Identity (the tested unit-id rule): unit_id = model + shop number + DAY. Within a unit, rows
-    group into SECTIONS via serial + filename section marker (see _section_of): 1P/1R, _TA_/_TB_,
-    primary/REDUNDANT are parallel elements of one unit; repeats within a section are RE-TRIMS.
+    Identity (the tested unit-id rule): unit_id = stored name + shop number + DAY. Within a unit,
+    rows group into SECTIONS via serial + filename section marker (see _section_of): 1P/1R,
+    _TA_/_TB_, primary/REDUNDANT are parallel elements of one unit; repeats within a section are
+    RE-TRIMS. For a model whose lettered tracks are cut together (TRACKS_ON_ONE_ELEMENT) the unit
+    is model + shop number + day and its sections are the track letters -- the letter alone,
+    because the lasers write track A's serial as "12" on one file and "12A" on the next.
 
     Which files count is the Overview's rule (gui/v6/overview_data._trim_filters): not dated more
     than a day ahead of now (core/activity.trusted_until -- a mistyped filename date), and not
     marked suspect (an impossible reading is not a failed unit). What is left out is COUNTED.
 
-    Returns (by_unit, left_out):
-      by_unit  = {(model, unit_id): {section: [(attempt_time, STATUS), ...]}}
+    Returns (by_unit, left_out, names):
+      by_unit  = {(model, unit key): {section: [(attempt_time, STATUS), ...]}}
       left_out = {"no_unit_id": n, "suspect": n, "future_dated": n} -- files inside the window.
+      names    = {model: {stored names read for it}}
 
     `cutoff` only spares loading history that no window can use (the whole table is 100,000+ rows;
     a 90-day question needs a few thousand). A unit is one day's work, so every file of a unit that
@@ -142,19 +203,23 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
     from laser_trim_analyzer.database.models import AnalysisResult as DBAR
 
     horizon = trusted_until()
+    family = None
+    if model is not None:
+        _counted, family, _parts = _trim_names(db, model)
     with db.session() as s:
         q = s.query(DBAR.model, DBAR.unit_id, DBAR.serial, DBAR.file_date,
                     DBAR.overall_status, DBAR.id, DBAR.filename, DBAR.data_quality)
-        if model is not None:
-            q = q.filter(DBAR.model == model)
+        if family is not None:
+            q = q.filter(DBAR.model.in_(family))
         if cutoff is not None:
             since = (cutoff - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
             q = q.filter(DBAR.file_date >= since)
-        rows = q.all()
+        rows = q.all() if family is None or family else []
 
     left_out = {"no_unit_id": 0, "suspect": 0, "future_dated": 0}
     by_unit: dict = {}
-    for mdl, uid, serial, fdate, status, rid, fname, quality in rows:
+    names: dict = {}
+    for stored, uid, serial, fdate, status, rid, fname, quality in rows:
         when = _attempt_time(fname, fdate, rid)
         if fdate is not None and fdate > horizon:
             reason = "future_dated"
@@ -168,9 +233,16 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
             if cutoff is None or when[0] >= cutoff:
                 left_out[reason] += 1
             continue
-        by_unit.setdefault((mdl, uid), {}).setdefault(_section_of(fname, serial), []).append(
+        mdl, letter = split_part(stored)
+        section = _section_of(fname, serial)
+        if letter is not None and mdl in TRACKS_ON_ONE_ELEMENT:
+            shop_day = uid.rsplit("/", 2)[1:]            # "<name>/<shop>/<day>" -> shop, day
+            if len(shop_day) == 2:
+                uid, section = f"{mdl}/{shop_day[0]}/{shop_day[1]}", letter
+        names.setdefault(mdl, set()).add(stored)
+        by_unit.setdefault((mdl, uid), {}).setdefault(section, []).append(
             (when, _status_name(status)))
-    return by_unit, left_out
+    return by_unit, left_out, names
 
 
 def _first_seen(sections: dict) -> datetime:
@@ -222,10 +294,15 @@ def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = No
     * attempts_per_section: 1.00 = first-time-right (immune to dual-element inflation).
     * rework_units: units where ANY section needed >1 attempt.
     * suspect_files / future_dated_files / no_unit_id_rows: files in the window left out.
+    * counted_model / parts: what `model` was counted as (see _trim_names) -- "8508" with
+      ["A", "B", "C", "D"] when asked for "8508-A"; None and [] for the whole fleet.
     Cohort = units whose first attempt falls in the window. Attempt order inside a day comes
     from the filename timestamp where present. Yields in %, None when no gradeable units.
     """
-    by_unit, left_out = _unit_attempts(db, model=model, cutoff=cutoff)
+    counted, parts = None, []
+    if model is not None:
+        counted, _family, parts = _trim_names(db, model)
+    by_unit, left_out, _names = _unit_attempts(db, model=model, cutoff=cutoff)
     units = gradeable = first_ok = final_ok = rework = 0
     attempts_total = sections_total = 0
     for sections in by_unit.values():
@@ -251,6 +328,8 @@ def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = No
         "no_unit_id_rows": left_out["no_unit_id"],
         "suspect_files": left_out["suspect"],
         "future_dated_files": left_out["future_dated"],
+        "counted_model": counted,
+        "parts": parts,
     }
 
 
@@ -258,7 +337,7 @@ def compute_unit_yield_monthly(db, model: str) -> dict:
     """Per-month unit cohorts for the evidence pack: month of a unit's FIRST attempt ->
     {units, first_pass_yield, final_yield, attempts_per_section, rework_units}. The same units,
     sections and files as compute_unit_yield -- it is the same grouping, split by month."""
-    by_unit, _left_out = _unit_attempts(db, model=model)
+    by_unit, _left_out, _names = _unit_attempts(db, model=model)
     out: dict = {}
     for sections in by_unit.values():
         o = _unit_outcome(sections)
@@ -285,16 +364,17 @@ def worst_models_by_yield(db, cutoff: Optional[datetime], min_units: int = 5, li
     """Rank models by FINAL yield per unit (worst first) over the window.
 
     'units' = units with a graded trim, by the one unit rule above -- so the number here is the
-    number the Model page shows for the same model and window. Only models with units >= min_units
-    are ranked (so a 1-unit 0% model can't dominate). Each row:
-      {model, units, first_pass_yield, final_yield, trim_rate, ft_rate}
-    trim_rate IS final_yield under the key the list widget reads; ft_rate is the share of the
-    model's final-test FILES in the window that passed (None when it has none). All % or None.
+    number the Model page shows for the same model and window. One row per MODEL: its lettered
+    tracks or cups are counted under it, and `names` lists the stored names behind the row. Only
+    models with units >= min_units are ranked (so a 1-unit 0% model can't dominate). Each row:
+      {model, names, units, first_pass_yield, final_yield, trim_rate,
+       ft_units, ft_first_pass, ft_rate}
+    trim_rate IS final_yield under the key the list widget reads. ft_rate is the model's
+    final-test yield per UNIT (the last test of every kind passed; ft_first_pass the first),
+    over the ft_units first tested in the window -- None when it has none. All % or None.
     Returns (rows[:limit], total_qualifying) so the caller can disclose the cap.
     """
-    from laser_trim_analyzer.database.models import FinalTestResult as DBFT
-
-    by_unit, _left_out = _unit_attempts(db, cutoff=cutoff)
+    by_unit, _left_out, names = _unit_attempts(db, cutoff=cutoff)
     trim: dict = {}                                  # model -> [units, first ok, final ok]
     for (mdl, _uid), sections in by_unit.items():
         if cutoff is not None and _first_seen(sections) < cutoff:
@@ -307,21 +387,7 @@ def worst_models_by_yield(db, cutoff: Optional[datetime], min_units: int = 5, li
         slot[1] += o["first_ok"]
         slot[2] += o["final_ok"]
 
-    ft: dict = {}                                    # model -> [graded tests, accepted]
-    with db.session() as s:
-        q = s.query(DBFT.model, DBFT.overall_status)
-        if cutoff is not None:
-            q = q.filter(DBFT.file_date >= cutoff)
-        ft_rows = q.all()
-    for mdl, status in ft_rows:
-        b = _bucket(status)
-        if not mdl or b not in ("passed", "warnings", "failed"):
-            continue
-        slot = ft.setdefault(mdl, [0, 0])
-        slot[0] += 1
-        if b in ("passed", "warnings"):
-            # Customer basis: WARNING = linearity-accepted, sigma-watch only.
-            slot[1] += 1
+    ft = ft_units_by_model(db, cutoff)               # final test, per unit (the same windows)
 
     rows = []
     for mdl, (units, first_ok, final_ok) in trim.items():
@@ -331,14 +397,241 @@ def worst_models_by_yield(db, cutoff: Optional[datetime], min_units: int = 5, li
         final = final_ok / units * 100.0
         rows.append({
             "model": mdl,
+            "names": sorted(names.get(mdl, ())),
             "units": units,
             "first_pass_yield": first_ok / units * 100.0,
             "final_yield": final,
             "trim_rate": final,
-            "ft_rate": (ftv[1] / ftv[0] * 100.0) if ftv and ftv[0] else None,
+            "ft_units": ftv["units"] if ftv else 0,
+            "ft_first_pass": (ftv["first_ok"] / ftv["units"] * 100.0) if ftv else None,
+            "ft_rate": (ftv["final_ok"] / ftv["units"] * 100.0) if ftv else None,
         })
     rows.sort(key=lambda r: (r["final_yield"], r["model"]))
     return rows[:limit], len(rows)
+
+
+# ---- final test, per unit ---------------------------------------------------------------------
+# James, 2026-12-16: "the section 3.0 is a customer specific test that needs to be run on every
+# unit in addition to our standard lin test"; "pre and post cycle is pre and post run-in so thats
+# 1 unit ... both must pass". Until then every final-test number in the app counted FILES: a unit
+# that failed and passed its re-test read as 50%, and a unit that passed its standard test and
+# failed Section 3.0 read as one pass and one fail.
+
+# A shop number's tests belong to one unit while the next test comes within this many days of the
+# one before. Measured on 18,950 gaps between one test and the next of the same model and shop
+# number (work data, Dec 2023 - Dec 2026): 63% fall within 30 days (re-tests, most the same week),
+# 32% beyond 60 (the shop number used again); the valley between is 15-60 days.
+FT_UNIT_GAP_DAYS = 30
+
+# The kinds of test one unit needs ALL of, as the station writes them in the file's name. Every
+# other word ("final", "updated", "open", a date) leaves a file in the unit's main sequence.
+_FT_KINDS = (
+    ("section 3.0", re.compile(r"section", re.IGNORECASE)),
+    ("pre cycle", re.compile(r"pre[\s_-]*cycle", re.IGNORECASE)),
+    ("post cycle", re.compile(r"post[\s_-]*cycle", re.IGNORECASE)),
+    ("primary", re.compile(r"primary", re.IGNORECASE)),
+    ("redundant", re.compile(r"redundant", re.IGNORECASE)),
+    ("inner", re.compile(r"inner", re.IGNORECASE)),
+    ("outer", re.compile(r"outer", re.IGNORECASE)),
+)
+# How the station writes a unit's number: "12", "012", "12B", and with a label in front --
+# "shop12" (1,100 files on the work data), "serial 3", "sn7". A few models carry their own short
+# code before the number ("AB86"); that is still one unit's identity. A word with no number, or a
+# longer word before one ("Golden", "Golden2", "TRIAL3", "TEST"), is not a production unit.
+_FT_LABEL_RE = re.compile(r"^\s*(?:shop|serial|ser|sn|s/n|s\.n\.|#)[\s#:._-]*", re.IGNORECASE)
+_FT_SERIAL_RE = re.compile(r"^([A-Za-z]{0,3})[-_ ]?0*(\d+)(.*)$", re.ASCII)
+
+
+def _ft_shop_and_section(filename: str, serial) -> tuple:
+    """(unit number, section) of a final-test file, or (None, "") when its serial is not a
+    unit's number (the station's golden unit, a trial run).
+
+    The section is what makes two files of one unit two tests it needs BOTH of, not a test and
+    its re-test: the letter after the number ("12B" -- a track or a cup; one or two letters, so
+    "3P"/"3R" too) and the kinds of test named in the file (_FT_KINDS). A longer word after the
+    number ("9Final", "12test") is a note, not a part."""
+    text = _FT_LABEL_RE.sub("", str(serial) if serial is not None else "")
+    m = _FT_SERIAL_RE.match(text.strip())
+    if not m:
+        return None, ""
+    rest = m.group(3).strip(" -_")
+    letter = rest.upper() if re.fullmatch(r"[A-Za-z]{1,2}", rest) else ""
+    kinds = [name for name, rx in _FT_KINDS if rx.search(filename or "")]
+    return m.group(1).upper() + m.group(2), " ".join(([letter] if letter else []) + kinds)
+
+
+def _ft_names(db, model: str):
+    """(the model counted, the stored final-test names that belong to it). Final test files a
+    lettered part under its model already; this also brings in the leading-zero spelling
+    ("2475-08" beside "2475-8") and any final test filed under a lettered name."""
+    from laser_trim_analyzer.database.models import FinalTestResult as DBFT
+
+    base = model_of(model)
+    with db.session() as s:
+        stored = [n for (n,) in s.query(DBFT.model).filter(
+            DBFT.model.like(f"{base.split('-')[0]}%")).distinct() if n]
+    return base, sorted(n for n in stored if model_of(n) == base)
+
+
+def _ft_unit_tests(db, model: Optional[str] = None, cutoff: Optional[datetime] = None):
+    """Final tests grouped into units, then sections, then tests in the order they were made.
+
+    Returns (units, left_out):
+      units    = {(model, shop number, first test's time): {section: [(test_time, STATUS), ...]}}
+      left_out = {"no_shop_number": n, "future_dated": n, "no_date": n} -- files in the window.
+
+    The grade is the app's own (overall_status: the corrected per-point grade, CLAUDE.md), never
+    the sheet's. A file dated more than a day ahead is not believed (core/activity.trusted_until).
+    `cutoff` only spares loading history: a test at or after it can only chain to tests within
+    FT_UNIT_GAP_DAYS before it, so nothing older can change which unit it belongs to or whether
+    that unit began inside the window. The caller decides membership, on _first_seen.
+    """
+    from sqlalchemy import func
+    from laser_trim_analyzer.core.activity import trusted_until
+    from laser_trim_analyzer.database.models import FinalTestResult as DBFT
+
+    horizon = trusted_until()
+    family = None
+    if model is not None:
+        _counted, family = _ft_names(db, model)
+    with db.session() as s:
+        q = s.query(DBFT.model, DBFT.serial, DBFT.file_date, DBFT.test_date,
+                    DBFT.overall_status, DBFT.id, DBFT.filename)
+        if family is not None:
+            q = q.filter(DBFT.model.in_(family))
+        if cutoff is not None:
+            since = (cutoff - timedelta(days=FT_UNIT_GAP_DAYS + 1)).replace(
+                hour=0, minute=0, second=0, microsecond=0)
+            q = q.filter(func.coalesce(DBFT.file_date, DBFT.test_date) >= since)
+        rows = q.all() if family is None or family else []
+
+    left_out = {"no_shop_number": 0, "future_dated": 0, "no_date": 0}
+    by_shop: dict = {}
+    for stored, serial, fdate, tdate, status, rid, fname in rows:
+        if not stored:
+            continue
+        # The time in the file's name orders a day's tests; test_date carries one too.
+        when = _attempt_time(fname, None, rid)[0]
+        if when == datetime.min:
+            when = tdate or fdate
+        if when is None:
+            left_out["no_date"] += 1
+            continue
+        in_window = cutoff is None or when >= cutoff
+        if when > horizon:
+            left_out["future_dated"] += in_window
+            continue
+        shop, section = _ft_shop_and_section(fname, serial)
+        if shop is None:
+            left_out["no_shop_number"] += in_window
+            continue
+        by_shop.setdefault((model_of(stored), shop), []).append(
+            (when, rid, section, _status_name(status)))
+
+    units: dict = {}
+    for (mdl, shop), tests in by_shop.items():
+        tests.sort(key=lambda t: (t[0], t[1]))
+        sections: dict = {}
+        first = previous = None
+        for when, rid, section, status in tests:
+            if previous is not None and (when.date() - previous.date()).days > FT_UNIT_GAP_DAYS:
+                units[(mdl, shop, first)] = sections
+                sections, first = {}, None
+            if first is None:
+                first = when
+            sections.setdefault(section, []).append(((when, rid), status))
+            previous = when
+        units[(mdl, shop, first)] = sections
+    return units, left_out
+
+
+def compute_ft_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = None) -> dict:
+    """Final-test yield per UNIT: units, sections and which files count are _ft_unit_tests.
+
+    * first_pass_yield: the FIRST test of every kind the unit has was accepted.
+    * final_yield:      the LAST test of every kind was accepted.
+    * tests_per_section: 1.00 = no re-tests.  * retested_units: any kind tested more than once.
+    * failed_units: units whose last tests did not all pass.
+    * no_shop_number_files / future_dated_files / no_date_files: files in the window left out.
+    * counted_model: what `model` was counted as (its lettered parts and spellings under it).
+    Cohort = units whose first test falls in the window. Yields in %, None with no units.
+    """
+    counted = model_of(model) if model is not None else None
+    units, left_out = _ft_unit_tests(db, model=model, cutoff=cutoff)
+    n = gradeable = first_ok = final_ok = retested = tests_total = sections_total = 0
+    for sections in units.values():
+        if cutoff is not None and _first_seen(sections) < cutoff:
+            continue
+        n += 1
+        o = _unit_outcome(sections)
+        if o is None:
+            continue
+        gradeable += 1
+        tests_total += o["attempts"]
+        sections_total += o["sections"]
+        retested += o["reworked"]
+        first_ok += o["first_ok"]
+        final_ok += o["final_ok"]
+    return {
+        "units": n,
+        "gradeable_units": gradeable,
+        "first_pass_yield": (first_ok / gradeable * 100.0) if gradeable else None,
+        "final_yield": (final_ok / gradeable * 100.0) if gradeable else None,
+        "tests_per_section": (tests_total / sections_total) if sections_total else None,
+        "retested_units": retested,
+        "failed_units": gradeable - final_ok,
+        "no_shop_number_files": left_out["no_shop_number"],
+        "future_dated_files": left_out["future_dated"],
+        "no_date_files": left_out["no_date"],
+        "counted_model": counted,
+    }
+
+
+def ft_units_by_model(db, cutoff: Optional[datetime], until: Optional[datetime] = None) -> dict:
+    """{model: {"units", "first_ok", "final_ok", "failed"}} for every model with a graded final
+    test -- units first tested at or after `cutoff` (and before `until`, when given). One read of
+    the table, for the lists and for the dollars lost at final test (failed units, not files)."""
+    units, _left_out = _ft_unit_tests(db, cutoff=cutoff)
+    out: dict = {}
+    for (mdl, _shop, _first), sections in units.items():
+        first = _first_seen(sections)
+        if (cutoff is not None and first < cutoff) or (until is not None and first >= until):
+            continue
+        o = _unit_outcome(sections)
+        if o is None:
+            continue
+        slot = out.setdefault(mdl, {"units": 0, "first_ok": 0, "final_ok": 0, "failed": 0})
+        slot["units"] += 1
+        slot["first_ok"] += o["first_ok"]
+        slot["final_ok"] += o["final_ok"]
+        slot["failed"] += not o["final_ok"]
+    return out
+
+
+def compute_ft_unit_yield_monthly(db, model: str) -> dict:
+    """Per-month final-test unit cohorts: month of a unit's FIRST test ->
+    {units, first_pass_yield, final_yield, tests_per_section, retested_units}."""
+    units, _left_out = _ft_unit_tests(db, model=model)
+    out: dict = {}
+    for sections in units.values():
+        o = _unit_outcome(sections)
+        if o is None:
+            continue
+        b = out.setdefault(_first_seen(sections).strftime("%Y-%m"),
+                           {"units": 0, "first_ok": 0, "final_ok": 0,
+                            "tests": 0, "sections": 0, "retested": 0})
+        b["units"] += 1
+        b["tests"] += o["attempts"]
+        b["sections"] += o["sections"]
+        b["retested"] += o["reworked"]
+        b["first_ok"] += o["first_ok"]
+        b["final_ok"] += o["final_ok"]
+    return {mo: {"units": b["units"],
+                 "first_pass_yield": b["first_ok"] / b["units"] * 100.0,
+                 "final_yield": b["final_ok"] / b["units"] * 100.0,
+                 "tests_per_section": (b["tests"] / b["sections"]) if b["sections"] else None,
+                 "retested_units": b["retested"]}
+            for mo, b in out.items()}
 
 
 def compute_trim_necessity(db, model: str,

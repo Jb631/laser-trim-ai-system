@@ -1,0 +1,91 @@
+"""The model export counts UNITS and says so (2026-12-16).
+
+The Monthly summary's "Units" column was the number of trim FILES, and its "Linearity yield %" a
+share of files: a unit trimmed three times counted three times. The unit numbers were on the sheet
+too, twelve columns to the right, under other names. James reads this sheet for his yield reports.
+
+Now: the unit columns lead (laser trim, then final test), and every file count says "files".
+A model with lettered parts is exported whole -- every track or cup, each row saying which.
+"""
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import pandas as pd
+import pytest
+
+from test_ft_unit_yield import _ft
+from test_model_parts import _trim
+
+DAY = datetime(2026, 5, 5)
+
+
+def _export(tmp_path, db, model):
+    from laser_trim_analyzer.export.evidence import export_evidence_pack
+    out = export_evidence_pack(db, model, tmp_path / f"{model}.xlsx")
+    return pd.read_excel(out, sheet_name=None)
+
+
+def _db(tmp_path):
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    return DatabaseManager(tmp_path / "pack.db")
+
+
+def test_the_monthly_summary_counts_units_and_calls_files_files(tmp_path):
+    db = _db(tmp_path)
+    _trim(db, "6607", 1, "FAIL", at="8-00 AM")
+    _trim(db, "6607", 1, "FAIL", at="9-00 AM")
+    _trim(db, "6607", 1, "PASS", at="10-00 AM")           # one unit, trimmed three times
+    _trim(db, "6607", 2, "PASS")
+    _ft(db, "6607", 1, "FAIL", when=DAY + timedelta(days=1, hours=9))
+    _ft(db, "6607", 1, "PASS", when=DAY + timedelta(days=2, hours=9))       # its re-test
+    monthly = _export(tmp_path, db, "6607")["Monthly summary"]
+    row = monthly[monthly["Month"].astype(str) == "2026-05"].iloc[0]
+    assert row["Units trimmed"] == 2
+    assert row["Trim first-pass yield %"] == pytest.approx(50.0)
+    assert row["Trim final yield %"] == pytest.approx(100.0)
+    assert row["Units reworked at trim"] == 1
+    assert row["Units final-tested"] == 1
+    assert row["Final test first-pass yield %"] == pytest.approx(0.0)
+    assert row["Final test final yield %"] == pytest.approx(100.0)
+    assert row["Units re-tested"] == 1
+    assert row["Trim files"] == 4
+    assert row["Files that passed linearity %"] == pytest.approx(50.0)
+    # the unit columns come first, and nothing on the sheet calls a file a unit
+    cols = list(monthly.columns)
+    assert cols[:3] == ["Month", "Units trimmed", "Trim first-pass yield %"]
+    assert cols.index("Final test final yield %") < cols.index("Trim files")
+    assert "Units" not in cols and "Linearity yield %" not in cols
+
+
+def test_a_model_with_lettered_parts_is_exported_whole(tmp_path):
+    db = _db(tmp_path)
+    for letter in "ABCD":
+        _trim(db, f"8508-{letter}", 12, "PASS", at=f"{8 + 'ABCD'.index(letter)}-00 AM")
+    _ft(db, "8508", "12A", "PASS", when=DAY + timedelta(days=2, hours=9))
+    sheets = _export(tmp_path, db, "8508")
+    history = sheets["Unit history"]
+    assert sorted(history["Stored name"]) == ["8508-A", "8508-B", "8508-C", "8508-D"]
+    assert len(sheets["Final test units"]) == 1
+    row = sheets["Monthly summary"].iloc[0]
+    assert row["Units trimmed"] == 1 and row["Trim files"] == 4       # four tracks, one unit
+
+
+def test_one_track_of_8508_exports_the_whole_model(tmp_path):
+    """Asking for a track by its stored name answers for its model, as the yield does."""
+    db = _db(tmp_path)
+    for letter in "AB":
+        _trim(db, f"8508-{letter}", 12, "PASS")
+    history = _export(tmp_path, db, "8508-A")["Unit history"]
+    assert sorted(history["Stored name"]) == ["8508-A", "8508-B"]
+
+
+def test_a_cup_is_exported_on_its_own_when_asked_for_by_name(tmp_path):
+    db = _db(tmp_path)
+    _trim(db, "7953-A", 3, "PASS")
+    _trim(db, "7953-B", 4, "FAIL")
+    history = _export(tmp_path, db, "7953-A")["Unit history"]
+    assert len(history) == 1 and str(history["Filename"].iloc[0]).startswith("7953-A")
+    assert "Stored name" not in history.columns     # one name: nothing to tell apart

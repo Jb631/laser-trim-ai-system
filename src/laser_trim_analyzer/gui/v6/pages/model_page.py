@@ -1453,17 +1453,19 @@ class ModelPage(PageBase):
 
         parts = [state_txt]
         try:
-            from laser_trim_analyzer.core.yield_stats import compute_unit_yield, left_out_note
+            from laser_trim_analyzer.core.yield_stats import (
+                compute_unit_yield, counted_as_note, left_out_note)
             u = compute_unit_yield(self.app.db, cutoff, model=model)
             if u.get("gradeable_units"):
                 # The same units the Dashboard's worst-models list counts for this model
-                # (core/yield_stats, one rule); files it leaves out are named here.
-                left = left_out_note(u)
+                # (core/yield_stats, one rule); files it leaves out are named here, and so is
+                # a yield that answers for the whole model (one track of 8508 has no unit).
+                notes = [n for n in (left_out_note(u), counted_as_note(model, u)) if n]
                 parts.append(
                     f"first-pass {u['first_pass_yield']:.0f}% → final "
                     f"{u['final_yield']:.0f}% of {u['gradeable_units']:,} units "
                     f"({u['attempts_per_section']:.2f} trims/section"
-                    f"{'; ' + left if left else ''})")
+                    f"{''.join('; ' + n for n in notes)})")
         except Exception:
             logger.exception("verdict unit yield failed")
         if win_y is not None and life_y is not None and cutoff is not None:

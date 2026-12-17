@@ -17,6 +17,14 @@ def _pct(value: Optional[float]) -> str:
     return "—" if value is None else f"{value:.0f}%"
 
 
+def row_target(row: dict) -> str:
+    """The stored name a row opens. The list has one row per MODEL (2026-12-16), and a model
+    whose files are all filed under lettered names ("8508-A" .. "8508-D") has none named "8508":
+    its row opens its first stored name, whose page answers for the whole model."""
+    names = row.get("names") or [row["model"]]
+    return row["model"] if row["model"] in names else names[0]
+
+
 class WorstModelsList(ctk.CTkFrame):
     def __init__(self, master, theme: ThemeManager, on_row_click: Callable[[str], None], **kwargs):
         super().__init__(master, fg_color="transparent", **kwargs)
@@ -96,4 +104,4 @@ class WorstModelsList(ctk.CTkFrame):
         if gap is not None and abs(gap) >= _GAP_TAG_THRESHOLD:
             tags.append("overkill" if gap < 0 else "escapes")
         return blocks.row(self._list, t, row["model"], statement, _pct(row.get("trim_rate")),
-                          tags=tags, on_click=lambda m=row["model"]: self._cb(m))
+                          tags=tags, on_click=lambda m=row_target(row): self._cb(m))

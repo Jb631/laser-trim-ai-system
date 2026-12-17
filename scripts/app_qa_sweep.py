@@ -67,6 +67,7 @@ REPO = Path(__file__).resolve().parents[1]
 QA_OUTPUT = REPO / "qa_output"
 sys.path.insert(0, str(REPO / "src"))
 
+import re  # noqa: E402
 import sqlite3  # noqa: E402
 import time  # noqa: E402
 from sqlalchemy import text as sqlalchemy_text  # noqa: E402
@@ -1124,6 +1125,157 @@ def check_overview_on_database(db, raw) -> None:
               n == c.units and sql_pct is not None and c.pass_pct is not None
               and abs(sql_pct - c.pass_pct) < 1e-9,
               f"app {c.units} units {c.pass_pct} vs SQL {n} units {sql_pct}")
+
+
+# ---- yield per unit, by MODEL, at both stations (K2/K3, 2026-12-16) ------------------------------
+# This file's OWN statement of the rules, written apart from core/model_names and core/yield_stats
+# so that a slip there cannot agree with itself here.
+_SWEEP_PART_RE = re.compile(r"^(.*\d)-?([A-Ea-e])$")
+_SWEEP_TRACKS_CUT_TOGETHER = {"8508"}        # James, 2026-12-16: its four tracks are one unit
+_SWEEP_FT_GAP_DAYS = 30                      # a shop number's tests within this are one unit
+
+
+def _sweep_model_and_letter(name):
+    m = _SWEEP_PART_RE.match(name or "")
+    base = m.group(1) if m else (name or "")
+    return re.sub(r"-0+(\d)", r"-\1", base), (m.group(2).upper() if m else None)
+
+
+def _sweep_trim_units(raw, model, names, horizon):
+    """Units of `model` with a graded, believed, not-suspect trim, counted from SQL: the distinct
+    unit ids of its stored names -- or, where the tracks are cut together, the distinct
+    shop-number-and-day pairs across them (the unit id minus its leading stored name)."""
+    marks = ",".join("?" * len(names))
+    key = ("substr(unit_id, length(model) + 2)" if model in _SWEEP_TRACKS_CUT_TOGETHER
+           else "unit_id")
+    return raw.execute(
+        f"SELECT COUNT(DISTINCT {key}) FROM analysis_results WHERE model IN ({marks}) "
+        "AND unit_id IS NOT NULL AND unit_id != '' "
+        "AND overall_status IN ('PASS','WARNING','FAIL') "
+        "AND (data_quality IS NULL OR data_quality != 'suspect') AND file_date <= ?",
+        (*names, horizon)).fetchone()[0]
+
+
+def check_units_by_model_on_database(db, raw) -> None:
+    """Yield per unit counts by MODEL at both stations (TRACKER K2/K3, 2026-12-16):
+      * a stored name ending in a track or cup letter is never a row of its own in the
+        worst-models list: it is counted under its model, whose row names it;
+      * each row's units are this file's own SQL count -- for 8508, whose four tracks are cut on
+        one element, the distinct shop-number-and-day pairs across them, not four units;
+      * no final test that names a letter is linked to the trim of ANOTHER letter;
+      * final-test yield counts UNITS: for the model with the most final tests in the last year,
+        the units are this file's own chains (same shop number, the next test within 30 days of
+        the one before), and the fleet's units are the sum of its models'.
+    Made to FAIL first (tests/test_sweep_unit_checks.py): the letter rule switched off, 8508's
+    tracks counted apart, a link pointed at another letter's trim, the 30-day gap widened.
+    Nothing to compare is a WARN, never a PASS."""
+    from laser_trim_analyzer.core.yield_stats import (
+        compute_ft_unit_yield, ft_units_by_model, worst_models_by_yield)
+    horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    far_back = datetime.now() - timedelta(days=36500)
+
+    # ---- one row per model; each lettered name under its model
+    rows, _total = worst_models_by_yield(db, far_back, min_units=1, limit=1000000)
+    by_model = {r["model"]: r for r in rows}
+    lettered = {}
+    for (name,) in raw.execute(
+            "SELECT DISTINCT model FROM analysis_results WHERE unit_id IS NOT NULL "
+            "AND unit_id != '' AND overall_status IN ('PASS','WARNING','FAIL') "
+            "AND (data_quality IS NULL OR data_quality != 'suspect') AND file_date <= ?",
+            (horizon,)):
+        base, letter = _sweep_model_and_letter(name)
+        if letter is not None:
+            lettered[name] = base
+    if not lettered:
+        warn("units by model: no trim name on this copy ends in a track or cup letter -- the "
+             "letter rule is checked on nothing")
+    else:
+        own_row = sorted(n for n in lettered if n in by_model)
+        missing = sorted(n for n, base in lettered.items()
+                         if n not in (by_model.get(base) or {}).get("names", ()))
+        check("units by model: a lettered trim name is counted under its model, never as a row "
+              "of its own", not own_row and not missing,
+              f"{len(lettered)} lettered names of {len(set(lettered.values()))} models; rows of "
+              f"their own: {own_row[:5]}; not named by their model's row: {missing[:5]}")
+    wrong = []
+    for r in rows:
+        n_sql = _sweep_trim_units(raw, r["model"], r["names"], horizon)
+        if r["units"] != n_sql:
+            wrong.append((r["model"], r["units"], n_sql))
+    check("units by model: every model's units are the SQL count (8508's tracks are one unit)",
+          bool(rows) and not wrong,
+          f"{len(rows)} models; disagreeing (model, list, sql): {wrong[:5]}")
+
+    # ---- a final test that names a letter is linked to that letter's trim
+    named = crossed = 0
+    examples = []
+    for ft_model, serial, trim_model in raw.execute(
+            "SELECT ft.model, ft.serial, ar.model FROM final_test_results ft "
+            "JOIN analysis_results ar ON ar.id = ft.linked_trim_id"):
+        m = re.match(r"^\D*\d+([A-Ea-e])$", (serial or "").strip())
+        trim_base, trim_letter = _sweep_model_and_letter(trim_model)
+        if not m or trim_letter is None or trim_base != _sweep_model_and_letter(ft_model)[0]:
+            continue
+        named += 1
+        if m.group(1).upper() != trim_letter:
+            crossed += 1
+            if len(examples) < 5:
+                examples.append((ft_model, serial, trim_model))
+    if not named:
+        warn("units by model: no final test that names a letter is linked to a lettered trim on "
+             "this copy -- the links are checked on nothing")
+    else:
+        check("units by model: no final test is linked to another letter's trim",
+              crossed == 0, f"{named:,} lettered links, {crossed:,} to another letter {examples}")
+
+    # ---- final test counts units
+    cutoff = (datetime.now() - timedelta(days=365)).replace(hour=0, minute=0, second=0,
+                                                            microsecond=0)
+    busiest = raw.execute(
+        "SELECT model FROM final_test_results WHERE file_date >= ? AND file_date <= ? "
+        "AND model IS NOT NULL GROUP BY model ORDER BY COUNT(*) DESC, model LIMIT 1",
+        (cutoff.strftime("%Y-%m-%d %H:%M:%S"), horizon)).fetchone()
+    if busiest is None:
+        warn("units by model: no final test in the last year on this copy -- final-test units "
+             "are checked on nothing")
+        return
+    model = _sweep_model_and_letter(busiest[0])[0]
+    names = [n for (n,) in raw.execute("SELECT DISTINCT model FROM final_test_results "
+                                       "WHERE model IS NOT NULL")
+             if _sweep_model_and_letter(n)[0] == model]
+    marks = ",".join("?" * len(names))
+    by_shop = {}
+    for serial, when in raw.execute(
+            f"SELECT serial, COALESCE(file_date, test_date) FROM final_test_results "
+            f"WHERE model IN ({marks}) AND COALESCE(file_date, test_date) IS NOT NULL "
+            f"AND COALESCE(file_date, test_date) <= ?", (*names, horizon)):
+        m = re.match(r"^\s*(?:shop|serial|ser|sn|s/n|s\.n\.|#)?[\s#:._-]*([A-Za-z]{0,3})[-_ ]?0*(\d+)",
+                     serial or "", re.IGNORECASE)
+        if m:
+            by_shop.setdefault((m.group(1).upper(), m.group(2)), []).append(
+                datetime.fromisoformat(str(when)[:10]).date())
+    expected = 0
+    for days in by_shop.values():
+        days.sort()
+        starts = [d for i, d in enumerate(days)
+                  if i == 0 or (d - days[i - 1]).days > _SWEEP_FT_GAP_DAYS]
+        expected += sum(1 for d in starts if d >= cutoff.date())
+    got = compute_ft_unit_yield(db, cutoff, model=model)
+    check(f"units by model: final-test units of {model} are its shop numbers' chains of tests "
+          "(30 days), not its files",
+          got["units"] == expected and expected > 0,
+          f"app {got['units']:,} units, this file's count {expected:,}")
+    fleet = compute_ft_unit_yield(db, cutoff)
+    per_model = ft_units_by_model(db, cutoff)
+    check("units by model: the fleet's final-test units are the sum of its models', and its "
+          "failed units those whose last tests did not all pass",
+          fleet["gradeable_units"] == sum(v["units"] for v in per_model.values())
+          and fleet["failed_units"] == sum(v["failed"] for v in per_model.values())
+          and fleet["gradeable_units"] > 0
+          and all(v["failed"] == v["units"] - v["final_ok"] for v in per_model.values()),
+          f"fleet {fleet['gradeable_units']:,} units / {fleet['failed_units']:,} failed; models "
+          f"sum to {sum(v['units'] for v in per_model.values()):,} / "
+          f"{sum(v['failed'] for v in per_model.values()):,}")
 
 
 def check_overview_money_on_database(db, raw, config=None) -> None:
@@ -5136,12 +5288,9 @@ def main() -> int:
         disagree = []
         for w in worst:
             u = compute_unit_yield(db, far_back, model=w["model"])
-            n_sql = raw.execute(
-                "SELECT COUNT(DISTINCT unit_id) FROM analysis_results WHERE model = ? "
-                "AND unit_id IS NOT NULL AND unit_id != '' "
-                "AND overall_status IN ('PASS','WARNING','FAIL') "
-                "AND (data_quality IS NULL OR data_quality != 'suspect') AND file_date <= ?",
-                (w["model"], unit_horizon)).fetchone()[0]
+            # A row is a MODEL (2026-12-16): its units are counted over every name it is stored
+            # under (check_units_by_model_on_database holds the letter rule itself).
+            n_sql = _sweep_trim_units(raw, w["model"], w["names"], unit_horizon)
             same = (w["units"] == u["gradeable_units"] == n_sql
                     and u["final_yield"] is not None and u["first_pass_yield"] is not None
                     and abs(w["final_yield"] - u["final_yield"]) < 1e-9
@@ -5366,6 +5515,9 @@ def main() -> int:
         check_overview_on_database(db, raw)
     with _guard("overview: the dollars lost at final test"):
         check_overview_money_on_database(db, raw)
+    # ---- yield per unit, by model, at both stations (K2/K3)
+    with _guard("units by model: letters, links and final-test units"):
+        check_units_by_model_on_database(db, raw)
     # ---- the screens count what they draw; a failed load is never a zero (final review M9)
     with _guard("screens: each count is the rows its section is handed"):
         check_screens_count_what_they_draw(db)
@@ -5785,12 +5937,13 @@ def main() -> int:
               set(sheets) == _all7
               and "Expected max (UCL)" in sheets["Lots (SPC)"].columns
               and "Suspect excluded" in sheets["Drift evidence"].columns
-              and "Linearity yield %" in sheets["Monthly summary"].columns
+              and "Files that passed linearity %" in sheets["Monthly summary"].columns
               and "FT result" in sheets["Unit history"].columns
               and "Trimmed resistance" in sheets["Unit history"].columns
               and "Mean max smoothness" in sheets["Monthly summary"].columns
-              and "First-pass yield %" in sheets["Monthly summary"].columns
-              and "Final yield %" in sheets["Monthly summary"].columns,
+              and "Trim first-pass yield %" in sheets["Monthly summary"].columns
+              and "Trim final yield %" in sheets["Monthly summary"].columns
+              and "Final test final yield %" in sheets["Monthly summary"].columns,
               f"sheets={sorted(sheets)}")
         if "Final test units" in sheets:
             check("evidence pack: FT sheet columns",
@@ -5870,12 +6023,19 @@ def main() -> int:
             "ON tr.analysis_id = ar.id WHERE ar.model='6607'").fetchone()[0]
         check("evidence pack: unit history is the FULL record", n_hist == n_sql,
               f"sheet={n_hist} sql={n_sql}")
-        mtot = int(sheets["Monthly summary"]["Units"].sum())
+        mtot = int(sheets["Monthly summary"]["Trim files"].sum())
         utot = raw.execute(
             "SELECT COUNT(*) FROM analysis_results WHERE model='6607' "
             "AND overall_status != 'UNTRIMMED'").fetchone()[0]
-        check("evidence pack: monthly units sum to gradeable total", mtot == utot,
+        check("evidence pack: monthly trim files sum to gradeable total", mtot == utot,
               f"monthly={mtot} sql={utot}")
+        # The sheet LEADS with units (2026-12-16): its monthly cohorts are every unit, once.
+        munits = int(sheets["Monthly summary"]["Units trimmed"].fillna(0).sum())
+        usql = _sweep_trim_units(raw, "6607", ["6607"],
+                                 (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"))
+        check("evidence pack: the monthly 'Units trimmed' sum to the model's units, and are "
+              "fewer than its files", munits == usql and 0 < munits <= mtot,
+              f"monthly units={munits} sql units={usql} files={mtot}")
     with _guard("copy summary (8887)"):
         from laser_trim_analyzer.export.evidence import build_summary_text, compute_recent_means
         from laser_trim_analyzer.ml.manager import get_model_drift_status

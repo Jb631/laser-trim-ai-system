@@ -1,10 +1,13 @@
 """Spec 3c — Evidence export. The daily 'what I hand engineers' payoff (foundations Q8)."""
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
 from laser_trim_analyzer.ml.drift_types import WATCHED_METRICS, metric_label
 from laser_trim_analyzer.core.model_stats import failed_processing_statuses
+
+logger = logging.getLogger(__name__)
 
 # "Recent" window length (days of DATA, anchored to the model's latest file_date).
 RECENT_DAYS = 30
@@ -200,51 +203,68 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
     from laser_trim_analyzer.ml.lots import MIN_LOTS_TRAIN
     from laser_trim_analyzer.ml.spc import compute_spc_series
 
-    status = get_model_drift_status(db, model)
-    recent_means, recent_meta = compute_recent_means(db, model, with_meta=True)
-    try:
-        _req = db.get_baseline_requalification(model)
-    except Exception:
-        _req = None
-    baseline_since = str(_req[0])[:10] if _req else "full history"
-    # Same three-section order the UI shows (process / trim outcome / FT
-    # outcome), with the group name as a column for filtering in Excel.
-    from laser_trim_analyzer.ml.drift_types import METRIC_GROUPS
-    _group_of = {m: title for title, _gl, ms_ in METRIC_GROUPS for m in ms_}
+    # A model is exported WHOLE (2026-12-16): the lasers file each lettered track or cup under a
+    # name of its own ("8508-A"), final test files it under the model. Every row of a model stored
+    # under several names says which one it came from; the per-name analyses (drift, the stats
+    # table, the lots) are written once per name, stacked.
+    from laser_trim_analyzer.core.yield_stats import stored_names
+    names = stored_names(db, model)
+    trim_names = names["trim"] or [model]
+    ft_names = names["final_test"] or [model]
+    smooth_names = names["smoothness"] or [model]
+    several = len(trim_names) > 1
+
+    def _named(name, row):
+        return {"Stored name": name, **row} if several else row
+
     metric_rows = []
-    for m in [m for _t, _g, ms_ in METRIC_GROUPS for m in ms_ if m in WATCHED_METRICS]:
-        ms = status.per_metric.get(m)
-        if ms is None:
-            # An absent row was ambiguous between "fine" and "never checked"
-            # (work convo 2026-07-10) — say NOT TRAINED and still show the
-            # recent mean, which needs no baseline.
+    for name in trim_names:
+        status = get_model_drift_status(db, name)
+        recent_means, recent_meta = compute_recent_means(db, name, with_meta=True)
+        try:
+            _req = db.get_baseline_requalification(name)
+        except Exception:
+            _req = None
+        baseline_since = str(_req[0])[:10] if _req else "full history"
+        # Same three-section order the UI shows (process / trim outcome / FT
+        # outcome), with the group name as a column for filtering in Excel.
+        from laser_trim_analyzer.ml.drift_types import METRIC_GROUPS
+        _group_of = {m: title for title, _gl, ms_ in METRIC_GROUPS for m in ms_}
+        _first = len(metric_rows)
+        for m in [m for _t, _g, ms_ in METRIC_GROUPS for m in ms_ if m in WATCHED_METRICS]:
+            ms = status.per_metric.get(m)
+            if ms is None:
+                # An absent row was ambiguous between "fine" and "never checked"
+                # (work convo 2026-07-10) — say NOT TRAINED and still show the
+                # recent mean, which needs no baseline.
+                metric_rows.append({"Group": _group_of.get(m, ""),
+                                    "Metric": metric_label(m), "Tier": "NOT TRAINED",
+                                    "Baseline since": baseline_since,
+                                    "Alert": "", "Baseline mean": None,
+                                    "Baseline std": None,
+                                    "Last lot median": recent_means.get(m),
+                                    "Lot size": recent_meta.get(m, {}).get("n"),
+                                    "Suspect excluded": None, "Shift (σ)": None,
+                                    "Alert magnitude (scaled)": None})
+                continue
+            recent_val = recent_means.get(m) if recent_means.get(m) is not None else ms.recent_mean
+            mm = recent_meta.get(m, {})
             metric_rows.append({"Group": _group_of.get(m, ""),
-                                "Metric": metric_label(m), "Tier": "NOT TRAINED",
+                                "Metric": metric_label(m), "Tier": ms.tier.name,
                                 "Baseline since": baseline_since,
-                                "Alert": "", "Baseline mean": None,
-                                "Baseline std": None,
-                                "Last lot median": recent_means.get(m),
-                                "Lot size": recent_meta.get(m, {}).get("n"),
-                                "Suspect excluded": None, "Shift (σ)": None,
-                                "Alert magnitude (scaled)": None})
-            continue
-        recent_val = recent_means.get(m) if recent_means.get(m) is not None else ms.recent_mean
-        mm = recent_meta.get(m, {})
-        metric_rows.append({"Group": _group_of.get(m, ""),
-                            "Metric": metric_label(m), "Tier": ms.tier.name,
-                            "Baseline since": baseline_since,
-                            "Alert": ms.alert_type.value if ms.alert_type else "",
-                            "Baseline mean": ms.baseline_mean, "Baseline std": ms.baseline_std,
-                            "Last lot median": recent_val,
-                            "Lot size": mm.get("n"),
-                            # Traceability: how many recent values were gated
-                            # out as suspect (scale anomalies) before the mean.
-                            "Suspect excluded": mm.get("excluded"),
-                            # Matches the UI (Triage cards / pills). The old
-                            # 'Delta_sigma' column exported alert-scaled
-                            # magnitude, which contradicted the screen.
-                            "Shift (σ)": _sigma_shift(ms, recent_val),
-                            "Alert magnitude (scaled)": ms.magnitude})
+                                "Alert": ms.alert_type.value if ms.alert_type else "",
+                                "Baseline mean": ms.baseline_mean, "Baseline std": ms.baseline_std,
+                                "Last lot median": recent_val,
+                                "Lot size": mm.get("n"),
+                                # Traceability: how many recent values were gated
+                                # out as suspect (scale anomalies) before the mean.
+                                "Suspect excluded": mm.get("excluded"),
+                                # Matches the UI (Triage cards / pills). The old
+                                # 'Delta_sigma' column exported alert-scaled
+                                # magnitude, which contradicted the screen.
+                                "Shift (σ)": _sigma_shift(ms, recent_val),
+                                "Alert magnitude (scaled)": ms.magnitude})
+        metric_rows[_first:] = [_named(name, r) for r in metric_rows[_first:]]
 
     cutoff = datetime.now() - timedelta(days=window_days) if window_days else None
     with db.session() as s:
@@ -254,7 +274,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
         ft_by_trim: dict = {}
         for ft in (s.query(DBFT.linked_trim_id, DBFT.overall_status,
                            DBFT.file_date, DBFT.match_confidence)
-                   .filter(DBFT.model == model, DBFT.linked_trim_id.isnot(None)).all()):
+                   .filter(DBFT.model.in_(ft_names), DBFT.linked_trim_id.isnot(None)).all()):
             # Keep the newest FT per trim record.
             prev = ft_by_trim.get(ft[0])
             # NULL date sorts OLDEST: a dated FT record always displaces a
@@ -276,8 +296,8 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
                      DBTR.composite_trim_risk_score, DBTR.sigma_pass, DBTR.linearity_pass,
                      DBTR.trimmed_resistance, DBTR.sigma_threshold, DBTR.linearity_spec,
                      DBTR.linearity_fail_points, DBTR.optimal_offset,
-                     DBTR.trim_improvement_percent, DBAR.filename)
-             .outerjoin(DBTR, DBTR.analysis_id == DBAR.id).filter(DBAR.model == model))
+                     DBTR.trim_improvement_percent, DBAR.filename, DBAR.model)
+             .outerjoin(DBTR, DBTR.analysis_id == DBAR.id).filter(DBAR.model.in_(trim_names)))
         if cutoff is not None:
             q = q.filter(DBAR.file_date >= cutoff)
         def _d(v):
@@ -288,7 +308,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
         unit_rows = []
         for r in q.order_by(DBAR.file_date.desc()).all():
             ft = ft_by_trim.get(r[0])
-            unit_rows.append({
+            unit_rows.append(_named(r[24], {
                 "Serial": r[1], "Date": _d(r[2]),
                 "Status": getattr(r[3], "value", str(r[3])),
                 "System": getattr(r[4], "value", str(r[4])),
@@ -309,14 +329,14 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
                 "FT result": ft[0] if ft else None,
                 "FT date": _d(ft[1]) if ft else None,
                 "FT match %": (round(ft[2] * 100) if ft and ft[2] is not None
-                               else None)})
+                               else None)}))
 
         # Final-test units sheet (work findings #3/#8, 2026-07-10): every FT
         # record for the model — the "did it pass at the last station" list.
         ft_rows_sheet = []
         ftq = s.query(DBFT.serial, DBFT.file_date, DBFT.overall_status,
                       DBFT.linked_trim_id, DBFT.match_confidence)\
-               .filter(DBFT.model == model)
+               .filter(DBFT.model.in_(ft_names))
         if cutoff is not None:
             ftq = ftq.filter(DBFT.file_date >= cutoff)
         for r in ftq.order_by(DBFT.file_date.desc()).all():
@@ -333,7 +353,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
             from laser_trim_analyzer.database.models import SmoothnessResult as DBSR
             sq = s.query(DBSR.serial, DBSR.file_date, DBSR.max_smoothness_value,
                          DBSR.smoothness_spec, DBSR.smoothness_pass)\
-                  .filter(DBSR.model == model)
+                  .filter(DBSR.model.in_(smooth_names))
             if cutoff is not None:
                 sq = sq.filter(DBSR.file_date >= cutoff)
             for r in sq.order_by(DBSR.file_date.desc()).all():
@@ -355,7 +375,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
                     func.sum(case((DBAR.overall_status == StatusType.FAIL, 1), else_=0)).label("failed"),
                     func.sum(case((DBAR.overall_status == StatusType.WARNING, 1), else_=0)).label("warned"),
                   )
-                  .filter(DBAR.model == model,
+                  .filter(DBAR.model.in_(trim_names),
                           DBAR.overall_status != StatusType.UNTRIMMED)
                   .group_by(month).order_by(month).all())
         mean_q = (s.query(
@@ -369,7 +389,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
                   # A record that FAILED PROCESSING is not a measurement: its columns hold the
                   # analyser's 999.999 marker. Averaged in, 8856's "Mean sigma gradient" for
                   # 2024-07 read 432.99 against a true 0.0012 (core/model_stats has the rule).
-                  .filter(DBAR.model == model,
+                  .filter(DBAR.model.in_(trim_names),
                           DBAR.overall_status.notin_(failed_processing_statuses()))
                   .group_by(month).all())
         means_by_month = {r[0]: r[1:] for r in mean_q}
@@ -383,58 +403,70 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
                             func.count(DBSR.id),
                             func.avg(DBSR.max_smoothness_value),
                             func.avg(case((DBSR.smoothness_pass == True, 1.0), else_=0.0)))
-                    .filter(DBSR.model == model).group_by(smonth).all())
+                    .filter(DBSR.model.in_(smooth_names)).group_by(smonth).all())
             smooth_by_month = {r[0]: (r[1], r[2],
                                       (r[3] * 100.0 if r[3] is not None else None))
                                for r in sm_q if r[0]}
         except Exception:
             pass
 
-        # UNIT-cohort stats per month (QA audit 2026-07-13: first-pass vs
-        # final vs rework — the attempt-basis sheet alone hid rework cost).
+        # UNIT cohorts per month, laser trim and final test (core/yield_stats): a unit is counted
+        # in the month of its FIRST trim / first final test, and passes when every section of it
+        # (every kind of test it needs) did -- first-pass on the first attempts, final on the last.
         try:
-            from laser_trim_analyzer.core.yield_stats import compute_unit_yield_monthly
+            from laser_trim_analyzer.core.yield_stats import (
+                compute_ft_unit_yield_monthly, compute_unit_yield_monthly)
             unit_cohorts = compute_unit_yield_monthly(db, model)
+            ft_cohorts = compute_ft_unit_yield_monthly(db, model)
         except Exception:
-            unit_cohorts = {}
+            logger.exception("evidence pack: unit yields failed for %s", model)
+            unit_cohorts, ft_cohorts = {}, {}
 
         # Iterate the UNION of months — a month of pure test sweeps or
         # smoothness-only tests used to vanish from the sheet entirely.
-        units_by_month = {r.month: r for r in unit_q if r.month}
-        all_months = sorted(set(units_by_month) | set(means_by_month)
-                            | set(smooth_by_month) | set(unit_cohorts))
+        files_by_month = {r.month: r for r in unit_q if r.month}
+        all_months = sorted(set(files_by_month) | set(means_by_month)
+                            | set(smooth_by_month) | set(unit_cohorts) | set(ft_cohorts))
         monthly_rows = []
         for mo in all_months:
-            r = units_by_month.get(mo)
+            r = files_by_month.get(mo)
             mm = means_by_month.get(mo, (None,) * 8)
             sm = smooth_by_month.get(mo, (None, None, None))
             uc = unit_cohorts.get(mo, {})
-            units = (r.units or 0) if r else 0
+            fc = ft_cohorts.get(mo, {})
+            files = (r.units or 0) if r else 0
             passed = (r.passed or 0) if r else 0
             warned = (r.warned or 0) if r else 0
             failed = (r.failed or 0) if r else 0
             accepted = passed + warned
             monthly_rows.append({
-                "Month": mo, "Units": units,
-                "Passed": passed, "Watch (sigma)": warned,
-                "Failed": failed,
-                # Customer basis: linearity is the zero-tolerance requirement;
-                # Watch units passed it (sigma = internal drift flag only).
-                "Linearity yield %": (accepted / units * 100) if units else None,
-                "Clean pass %": (passed / units * 100) if units else None,
+                "Month": mo,
+                # UNITS FIRST (2026-12-16). Until then this sheet's "Units" was the number of trim
+                # FILES and its "Linearity yield %" a share of files -- a unit trimmed three times
+                # counted three times -- with the unit numbers twelve columns to the right.
+                "Units trimmed": uc.get("units"),
+                "Trim first-pass yield %": uc.get("first_pass_yield"),
+                "Trim final yield %": uc.get("final_yield"),
+                "Trims per section": uc.get("attempts_per_section"),
+                "Units reworked at trim": uc.get("rework_units"),
+                "Units final-tested": fc.get("units"),
+                "Final test first-pass yield %": fc.get("first_pass_yield"),
+                "Final test final yield %": fc.get("final_yield"),
+                "Tests per kind of test": fc.get("tests_per_section"),
+                "Units re-tested": fc.get("retested_units"),
+                # FILES: one per trip through the laser, re-trims included. Linearity is the
+                # zero-tolerance requirement; a Watch file passed it (sigma is a drift flag only).
+                "Trim files": files,
+                "Files passed": passed, "Files on watch (sigma)": warned,
+                "Files failed": failed,
+                "Files that passed linearity %": (accepted / files * 100) if files else None,
+                "Files with a clean pass %": (passed / files * 100) if files else None,
                 "Mean sigma gradient": mm[0], "Mean untrimmed sigma": mm[1],
                 "Mean linearity error": mm[2], "Mean untrimmed error max": mm[3],
                 "Mean resistance change %": mm[4], "Mean electrical angle": mm[5],
                 "Mean untrimmed resistance": mm[6], "Mean trimmed resistance": mm[7],
                 "Smoothness tests": sm[0], "Mean max smoothness": sm[1],
                 "Smoothness pass %": sm[2],
-                # Unit cohort (units whose FIRST attempt fell in this month;
-                # unit = shop # + day, sections rolled up zero-tolerance).
-                "Units started (distinct)": uc.get("units"),
-                "First-pass yield %": uc.get("first_pass_yield"),
-                "Final yield %": uc.get("final_yield"),
-                "Trims per section": uc.get("attempts_per_section"),
-                "Units reworked": uc.get("rework_units"),
             })
 
     # ---- Lot control chart (SPC) -------------------------------------------
@@ -442,38 +474,49 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
     # computed once in ml/spc.py and merely transcribed here. An export that
     # did its own lot arithmetic would put a third story in front of the
     # engineer, which is the exact failure the 2026-08-29 redesign ended.
-    spc = compute_spc_series(db, model)
     # Unjudged means NO limits exist, so no lot can be flagged. Said on every
     # row: a reader who sorts or filters this sheet must not be able to lose
     # the disclosure and read a column of FALSE as an all-clear.
     unjudged_note = (f"not judged — needs {MIN_LOTS_TRAIN} production lots of "
                      "history, so no lot can be flagged")
-    lot_rows = [{
-        "Lot start": _d(pt.start), "Lot end": _d(pt.end), "Units": pt.n,
-        "Fail rate": pt.value,
-        # The limit is recomputed from each lot's OWN size — 2 fails out of 5
-        # units is noise, 2 out of 200 is a signal (ml/spc.py). DISPLAY ONLY:
-        # a tiny lot's binomial band runs past 1.0, and "expected at most 125%"
-        # of a lot is nonsense on the page. The OOC comparison upstream uses
-        # the UNCLAMPED value and must stay exact — clamping the math would
-        # silently un-flag a small lot that really did fail 100%.
-        "Expected max (UCL)": min(pt.ucl, 1.0) if isfinite(pt.ucl) else None,
-        "Out of control": pt.ooc,
-        # An open lot may still be receiving units: a preview, not a verdict.
-        "Open lot": pt.is_open,
-        "Note": pt.note if spc.judged else unjudged_note,
-    } for pt in spc.points]
+    lot_rows = []
+    for name in trim_names:
+        spc = compute_spc_series(db, name)
+        lot_rows += [_named(name, {
+            "Lot start": _d(pt.start), "Lot end": _d(pt.end), "Units": pt.n,
+            "Fail rate": pt.value,
+            # The limit is recomputed from each lot's OWN size — 2 fails out of 5
+            # units is noise, 2 out of 200 is a signal (ml/spc.py). DISPLAY ONLY:
+            # a tiny lot's binomial band runs past 1.0, and "expected at most 125%"
+            # of a lot is nonsense on the page. The OOC comparison upstream uses
+            # the UNCLAMPED value and must stay exact — clamping the math would
+            # silently un-flag a small lot that really did fail 100%.
+            "Expected max (UCL)": min(pt.ucl, 1.0) if isfinite(pt.ucl) else None,
+            "Out of control": pt.ooc,
+            # An open lot may still be receiving units: a preview, not a verdict.
+            "Open lot": pt.is_open,
+            "Note": pt.note if spc.judged else unjudged_note,
+        }) for pt in spc.points]
 
     # The INVESTIGATE stats table, as the screen shows it (spec §2). Built
     # AFTER the queries above so a failure here cannot cost the rest of the
     # pack — the sheet is new, the pack is the daily artifact.
     try:
-        stats_context, stats_rows = build_stats_sheet(db, model, cutoff=cutoff,
-                                                      lot=lot)
+        # `lot` is the run selected on the page of the name that was asked for; any other
+        # stored name of the model takes its own default.
+        blocks = [(name, *build_stats_sheet(db, name, cutoff=cutoff,
+                                            lot=lot if name == model else None))
+                  for name in trim_names]
+        if several:
+            stats_context = [
+                f"{names['model']} is stored under {len(trim_names)} names (a track or a cup "
+                "each): one table per name below, and column A says which.",
+                "   |   ".join(f"{n}: {ctx[0]}" for n, ctx, _rows in blocks)]
+            stats_rows = [_named(n, r) for n, _ctx, rows in blocks for r in rows]
+        else:
+            stats_context, stats_rows = blocks[0][1], blocks[0][2]
     except Exception:
-        import logging
-        logging.getLogger(__name__).exception(
-            "evidence pack: stats sheet failed for %s", model)
+        logger.exception("evidence pack: stats sheet failed for %s", model)
         stats_context, stats_rows = ["stats table unavailable", ""], []
 
     out_path = Path(out_path)
@@ -481,7 +524,8 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
         pd.DataFrame(metric_rows).to_excel(xl, sheet_name="Drift evidence", index=False)
         # Two context lines above the table: a column of numbers with no window
         # and no lot on it is not evidence, it is a screenshot of arithmetic.
-        _stats_cols = ["Metric", "Kind", "Unit", "ALL n", "ALL avg / count",
+        _lead = ["Stored name"] if several else []
+        _stats_cols = _lead + ["Metric", "Kind", "Unit", "ALL n", "ALL avg / count",
                        "ALL min / %", "ALL max", "LIN-PASSING n",
                        "LIN-PASSING avg / count", "LIN-PASSING min / %",
                        "LIN-PASSING max", "Left out", "This lot n",
@@ -491,7 +535,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
             .to_excel(xl, sheet_name=STATS_SHEET, index=False, startrow=2)
         _ws = xl.book[STATS_SHEET]
         _ws["A1"], _ws["A2"] = stats_context[0], stats_context[1]
-        _lot_cols = ["Lot start", "Lot end", "Units", "Fail rate",
+        _lot_cols = _lead + ["Lot start", "Lot end", "Units", "Fail rate",
                      "Expected max (UCL)", "Out of control", "Open lot", "Note"]
         pd.DataFrame(lot_rows, columns=(None if lot_rows else _lot_cols))\
             .to_excel(xl, sheet_name="Lots (SPC)", index=False)

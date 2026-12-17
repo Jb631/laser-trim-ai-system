@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
+from laser_trim_analyzer.core.model_names import model_of, split_part
 from laser_trim_analyzer.database.manager import logger
 from laser_trim_analyzer.database.models import AnalysisResult as DBAnalysisResult
 
@@ -106,6 +107,21 @@ class FtMatchingMixin:
         s = re.sub(r'^(\d+(?:-\d+)+)[A-Za-z]+$', r'\1', s)
         return s
 
+    @staticmethod
+    def _shop_and_part(serial: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+        """(shop number, part letter) of a serial: ("12", "B") for "12B" or "sn012b", ("12", None)
+        for "12"; (None, None) when it is not a shop number with at most one letter A-E.
+
+        The letter after the shop number is how final test names the track or cup it tested
+        (James, 2026-12-16; core/model_names). A serial ending in any other letter ("3P", "25L")
+        is not a part of this kind and is left to the stages that already read it."""
+        import re
+        s = re.sub(r'^(sn|s/n|s\.n\.|#)\s*', '', (serial or "").lower().strip())
+        m = re.match(r'^0*(\d+)([a-e])?$', s)
+        if not m:
+            return None, None
+        return m.group(1), (m.group(2).upper() if m.group(2) else None)
+
     def _find_matching_trim(
         self,
         session: Session,
@@ -118,8 +134,12 @@ class FtMatchingMixin:
 
         Logic:
         1. Exact model + exact serial match (case-insensitive) — highest confidence
+        1b. The final test names a part (a letter A-E after the shop number, "12B"): the trim
+            of THAT letter of the same model with the same shop number ("8508-B", "12")
         2. Exact model + fuzzy serial match (strip zeros, prefixes, track suffixes)
-        3. Normalized model + fuzzy serial match (8275A trim matches 8275 FT)
+        3. Normalized model + fuzzy serial match (8275A trim matches 8275 FT) — never a
+           lettered trim when the final test names a letter: stage 1b has already looked for
+           its own letter's, and another letter's trim is another track or cup
 
         Among candidates the LATEST trim wins, and "latest" is resolved down to
         the clock time: a unit that fails linearity is re-trimmed until it
@@ -170,6 +190,35 @@ class FtMatchingMixin:
             days_diff = _days_since(match.file_date)
             confidence = self._calculate_match_confidence(days_diff, exact_serial=True)
             return match.id, confidence, days_diff, "exact"
+
+        # Attempt 1b: the final test names its part -- the trim of that letter, same model, same
+        # shop number. Before 2026-12-16 the letter was stripped and the newest trim with that
+        # shop number won, whatever its letter: of 406 linked A/B/C final tests of 8508, 256
+        # pointed at track D's trim.
+        ft_shop, ft_part = self._shop_and_part(serial)
+        if ft_part is None:
+            ft_part = split_part(model)[1]           # a final test filed under a lettered name
+        ft_family = model_of(model)
+        if ft_shop is not None and ft_part is not None:
+            part_trims = (
+                session.query(DBAnalysisResult.id, DBAnalysisResult.serial,
+                              DBAnalysisResult.file_date, DBAnalysisResult.model)
+                .filter(
+                    DBAnalysisResult.model.like(f"{ft_family}%"),
+                    DBAnalysisResult.file_date.isnot(None),
+                    DBAnalysisResult.file_date < before_date,
+                    DBAnalysisResult.file_date >= cutoff_date,
+                )
+                .order_by(desc(DBAnalysisResult.file_date), desc(DBAnalysisResult.id))
+                .all()
+            )
+            for trim_id, trim_serial, trim_date, trim_model in part_trims:
+                if split_part(trim_model) != (ft_family, ft_part):
+                    continue
+                if self._shop_and_part(trim_serial)[0] == ft_shop:
+                    days_diff = _days_since(trim_date)
+                    confidence = self._calculate_match_confidence(days_diff, exact_serial=False)
+                    return trim_id, confidence, days_diff, "part_letter"
 
         # Attempt 2: Exact model + fuzzy serial match
         ft_serial_norm = self._normalize_serial(serial)
@@ -258,6 +307,10 @@ class FtMatchingMixin:
         for trim_id, trim_serial, trim_date, trim_model in variant_trims:
             # Verify this is actually a variant (normalizes to same base)
             if self._normalize_model(trim_model) != ft_model_norm:
+                continue
+            # The final test names its letter and this trim is a lettered part: its own letter's
+            # was looked for in attempt 1b, so this one is another track or cup.
+            if ft_part is not None and split_part(trim_model)[1] is not None:
                 continue
             if trim_serial and self._normalize_serial(trim_serial) == ft_serial_norm:
                 days_diff = _days_since(trim_date)
@@ -415,6 +468,59 @@ class FtMatchingMixin:
 
         return stats
 
+    def relink_final_tests_of_lettered_models(self) -> Dict[str, int]:
+        """Put right the final tests linked before the matcher read the part letter (2026-12-16).
+
+        Every final test that names a letter after its shop number, of a model with lettered
+        trim names, is matched again: re-linked to its own letter's trim, unlinked when that
+        letter has no trim on file, linked when it had none and now finds one. No other final
+        test is touched. Runs once at start-up (MigrationsMixin); safe to run again.
+
+        Returns counts: checked, relinked, unlinked, linked, unchanged.
+        """
+        with self._write_lock:
+            with self.session() as session:
+                stats = self._relink_lettered_in(session)
+                session.commit()
+        return stats
+
+    def _relink_lettered_in(self, session: Session) -> Dict[str, int]:
+        from laser_trim_analyzer.database.models import FinalTestResult as DBFinalTestResult
+
+        stats = {"checked": 0, "relinked": 0, "unlinked": 0, "linked": 0, "unchanged": 0}
+        lettered = {split_part(m)[0] for (m,) in
+                    session.query(DBAnalysisResult.model).distinct()
+                    if m and split_part(m)[1] is not None}
+        if not lettered:
+            return stats
+        # Only the final tests of those models are read (a few thousand of 150,000+).
+        ft_names = [m for (m,) in session.query(DBFinalTestResult.model).distinct()
+                    if m and model_of(m) in lettered]
+        if not ft_names:
+            return stats
+        rows = session.query(DBFinalTestResult).filter(
+            DBFinalTestResult.model.in_(ft_names), DBFinalTestResult.serial.isnot(None)).all()
+        for ft in rows:
+            shop, part = self._shop_and_part(ft.serial)
+            if shop is None or part is None:
+                continue
+            stats["checked"] += 1
+            trim_id, confidence, days, method = self._find_matching_trim(
+                session, ft.model, ft.serial, ft.file_date or ft.test_date)
+            if trim_id == ft.linked_trim_id:
+                stats["unchanged"] += 1
+                continue
+            if ft.linked_trim_id is None:
+                stats["linked"] += 1
+            elif trim_id is None:
+                stats["unlinked"] += 1
+            else:
+                stats["relinked"] += 1
+            ft.linked_trim_id, ft.match_confidence = trim_id, confidence
+            ft.days_since_trim, ft.match_method = days, method
+        logger.info("Final tests of lettered models matched again by part letter: %s", stats)
+        return stats
+
     def rematch_unlinked_final_tests(self, models=None) -> Dict[str, int]:
         """Link-only rematch pass over FT records that have NO trim link yet.
 
@@ -491,6 +597,7 @@ class FtMatchingMixin:
                 fuzzy_ix: dict = defaultdict(list)    # (model, norm_serial)  → [(date, id)]
                 aggr_ix: dict = defaultdict(list)     # (model, aggr_serial)  → [(date, id)]
                 variant_ix: dict = defaultdict(list)  # (norm_model, norm_serial) → [(date, id, model)]
+                part_ix: dict = defaultdict(list)     # (model, part letter, shop) → [(date, id)]
                 rows = session.query(
                     DBAnalysisResult.id, DBAnalysisResult.model,
                     DBAnalysisResult.serial, DBAnalysisResult.file_date,
@@ -507,6 +614,10 @@ class FtMatchingMixin:
                     fuzzy_ix[(tmodel, s_norm)].append((tdate, tid))
                     aggr_ix[(tmodel, self._normalize_serial_aggressive(tserial))].append((tdate, tid))
                     variant_ix[(self._normalize_model(tmodel), s_norm)].append((tdate, tid, tmodel))
+                    t_family, t_part = split_part(tmodel)
+                    t_shop = self._shop_and_part(tserial)[0]
+                    if t_part is not None and t_shop is not None:
+                        part_ix[(t_family, t_part, t_shop)].append((tdate, tid))
 
                 def newest_in_window(entries, test_date, cutoff, model_ok=None):
                     """Rightmost entry with cutoff <= date <= test_date whose
@@ -538,6 +649,17 @@ class FtMatchingMixin:
                     e = newest_in_window(exact_ix.get((ft.model, s_low), ()), test_date, cutoff)
                     if e:
                         hit, method = e, "exact"
+                    # Parity with _find_matching_trim attempt 1b: the final test names its part,
+                    # so only the trim of that letter of the same model can be its trim.
+                    ft_shop, ft_part = self._shop_and_part(ft.serial)
+                    if ft_part is None:
+                        ft_part = split_part(ft.model)[1]
+                    if hit is None and ft_shop is not None and ft_part is not None:
+                        e = newest_in_window(
+                            part_ix.get((model_of(ft.model), ft_part, ft_shop), ()),
+                            test_date, cutoff)
+                        if e:
+                            hit, method, exact_serial = e, "part_letter", False
                     if hit is None:
                         e = newest_in_window(fuzzy_ix.get((ft.model, s_norm), ()), test_date, cutoff)
                         if e:
@@ -569,8 +691,9 @@ class FtMatchingMixin:
                         e = newest_in_window(
                             variant_ix.get((ft_norm, s_norm), ()),
                             test_date, cutoff,
-                            model_ok=lambda m, _fn=ft_norm, _fm=ft.model, _fb=ft_is_base:
-                                m != _fm and (_fb or m == _fn))
+                            model_ok=lambda m, _fn=ft_norm, _fm=ft.model, _fb=ft_is_base, _fp=ft_part:
+                                m != _fm and (_fb or m == _fn)
+                                and (_fp is None or split_part(m)[1] is None))
                         if e:
                             hit, method, exact_serial, variant = e, "model_variant", False, True
                     if hit is None:

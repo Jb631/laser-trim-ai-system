@@ -13,9 +13,17 @@ after tonight im concerned my data im using for reports is not correct", then se
 complete the app upgrade. The order is yield first, screens second. **K1 is done:** every yield
 per unit now comes from one rule, so the worst-models list and a model's own page give the same
 number (the list used to count files: 6607 read 59% where its units were 39%), and files marked
-suspect or dated in the future are left out and said so. Still to come, in order: a letter ending
-a model name is a track or a cup, not a model (K2); a unit passes final test only when every
-test it needs has passed (K3); the new screens (K5).
+suspect or dated in the future are left out and said so. **K2, K3 and K4 are done too:** a letter
+ending a model name is counted as a track or a cup of its model (8508's four tracks are one unit:
+52% final over the last twelve months, where its four names each read 68-92%); a final test that
+names a letter is linked to that letter's trim (408 old links are moved, once, at the next start);
+final-test yield is per unit, every kind of test it needs passed (all models, last twelve months:
+88.9% of 6,984 units, where 86.2% of 11,861 files passed); the model export's Monthly summary
+leads with units and calls files files. The models that move are listed under K4. Still to come:
+the new screens (K5).
+
+**Yours to rule on, from K3:** the dollars lost at final test still count every failed TEST, so a
+unit that fails twice is charged twice. Say if it should be once per unit.
 
 **New on 2026-10-04 — option B and the finish pass (J8).** With TMOG open you said "this is an
 example of a finished peice of solftware", then picked B. The Overview is now a list of models
@@ -73,7 +81,7 @@ that rested on a final-test verdict has been re-derived on it (B3).
 | **E. Backlog upload** | shipped (E1) | — |
 | **F. Facelift** | steps 1 and 2 shipped; F4 follow-ups shipped | F5 "Inactive" models (+ F4's review gaps) — Claude |
 | **G. Parse fixes** | all built, reviewed and pushed (`422da7a`) | — (the back-fill is yours, optional) |
-| **K. The upgrade: yield you can trust, then new screens** | K1 done 2026-12-16 (one unit rule for every yield) | Claude: K2 letters, K3 final tests a unit needs, K5 the new screens |
+| **K. The upgrade: yield you can trust, then new screens** | K1-K4 done 2026-12-16 (one unit rule at both stations; letters are tracks or cups) | Claude: K5 the new screens. James: dollars per failed test or per failed unit? |
 | **J. Redesign and drift you can trust** | J1–J6 shipped; option B and the finish pass built, reviewed and pushed 2026-10-04 (J8) | James: look at it; the rest of J5 (Unknown + one-off names); J7 option |
 | **I. The app as an .exe for a coworker** | code, build script and steps on `main` (2026-09-30); never built — that needs Windows | James: the first build at work (I5) |
 
@@ -1085,15 +1093,49 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
       (`tests/test_unit_yield.py::TestOneUnitYieldRule`) and two sweep checks: each list row
       must equal the Model page's figure, and its unit count must match the database counted a
       third way.
-- [ ] **K2. A letter ending a model name is a track or a cup, never the model.** "our models
-      use -1,-2 ect not A/B/C we use that for track desination"; "that could be cup A cup B".
-      27 trim names are 12 models. 8508 is the one whose four letters are trimmed together on
-      one element; its final-test files carry the letter after the serial number, and the app
-      links about half of them to the wrong letter's trim.
-- [ ] **K3. A unit passes final test only when every test it needs has passed.** 8397-2 needs
-      its standard linearity test and the customer's Section 3.0 test; a pre-cycle and a
-      post-cycle file are one unit and both must pass; so are primary and redundant.
-- [ ] **K4. Show every model whose yield moves**, before and after K2 and K3, before it ships.
+- [x] **K2. A letter ending a model name is a track or a cup, never the model** (2026-12-16).
+      "our models use -1,-2 ect not A/B/C we use that for track desination"; "that could be cup
+      A cup B". 29 trim names are 13 models. Stored names are NOT rewritten: the rule reads them
+      (`core/model_names.split_part`, `model_of` — a letter A-E after the number, either case,
+      with or without the hyphen; `2475-08` is `2475-8`).
+      * **8508** is the one model whose letters are trimmed together (92% of its unit-days
+        carry two or more letters; no other model is above 7%), so its four tracks are ONE unit
+        that passes when all four do (`TRACKS_ON_ONE_ELEMENT`). Everywhere else each letter is
+        an element with shop numbers of its own, counted as its own unit under its model.
+      * **Final-test links.** The matcher threw the letter away ("12B" matched the newest trim
+        with shop number 12, usually track D's). It now looks for that letter's trim first
+        (`database/ft_matching`, method `part_letter`) and never links a lettered final test to
+        another letter's trim; the bulk matcher does the same. The old links are put right once
+        at the next start (`relink_final_tests_of_lettered_models`): on a copy of the work
+        data, 2,930 checked, 408 moved to their own letter, 114 unlinked (that letter has no
+        trim on file), 209 newly linked, in a few seconds. The drift state is rebuilt once
+        after it (`DRIFT_RULES_VERSION`).
+      * The worst-models list has one row per model; a model's export is the whole model, each
+        row saying which stored name it came from.
+- [x] **K3. A unit passes final test only when every test it needs has passed** (2026-12-16).
+      Final-test yield counted FILES everywhere. Now (`core/yield_stats.compute_ft_unit_yield`):
+      a unit is a model and a shop number, its tests chained while the next comes within 30
+      days of the one before (63% of repeat tests fall inside 30 days, 32% beyond 60 — the shop
+      number used again); its kinds of test are the letter after the shop number and the words
+      in the file's name (Section 3.0, pre cycle, post cycle, primary, redundant, inner,
+      outer); first-pass is the first test of every kind, final the last. Files with no unit
+      number (the golden unit, trial runs) and files dated in the future are left out and
+      counted. The worst-models list and the export's Monthly summary read it; the summary now
+      leads with units ("Units trimmed", "Units final-tested") and every file count says
+      "files" — its old "Units" column was trim files.
+      **Not changed, yours to rule on:** the dollars lost at final test still count every
+      failed TEST (a unit that fails twice is charged twice).
+- [x] **K4. Every model whose yield moves** (2026-12-16; work data to 11 Dec 2026, last twelve
+      months, read-only). All models: laser trim 8,418 units, 79.2% first-pass, 80.4% final.
+      Final test: 86.2% of 11,861 files before; now 6,984 units, 88.3% first-pass, 88.9% final,
+      1,711 re-tested. Laser trim moves only where names carry letters — 8508: 68%, 92%, 88%,
+      81% by track before, 52% of 93 units now; the cups keep their own numbers under one
+      model. Final test, files → units (final): 8874 68→88, 8316 87→70, 8877 56→72, 8922
+      86→98, 8071-8 93→83, 8878 79→71, 8879 19→12, 8914 49→56, 1844205 86→78, 7928 71→78,
+      8232-1 74→68 (77 first-pass), 7539-2 78→84, 8895 78→83, 8506 25→30, 8492 98→94, 7458
+      33→30, 8508 70→66, 7953 36→32. 23 of the 56 models with 20 or more files move by three
+      points or more. Down means a unit needs more than one kind of test and one failed, or a
+      re-test failed again; up means failures were re-tested until they passed.
 - [ ] **K5. The new screens.** "the whole idea was to modernize and make it look better." Our
       own screens, rebuilt as a Python app (PySide6, no browser), in the dark look of the
       sample James called "interesting": the Overview with where the loss is, a model's page
@@ -1231,6 +1273,8 @@ beside it by hand; no special variant and no data-copying machinery. His own dep
 
 **2026-12-16:** one rule for yield per unit (K1): the worst-models list, the Model page and the
 Dashboard's unit line read the same units, and say which files they left out.
+The same day, K2-K4: a letter ending a model name is a track or a cup of its model; final tests
+link to their own letter's trim; final-test yield is per unit; the export leads with units.
 
 **2026-10-04:** in the morning, the redesign's follow-ups: each laser charted on the Overview,
 lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6). Then option B
