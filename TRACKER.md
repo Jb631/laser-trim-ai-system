@@ -19,8 +19,16 @@ ending a model name is counted as a track or a cup of its model (8508's four tra
 names a letter is linked to that letter's trim (408 old links are moved, once, at the next start);
 final-test yield is per unit, every kind of test it needs passed (all models, last twelve months:
 88.9% of 6,984 units, where 86.2% of 11,861 files passed); the model export's Monthly summary
-leads with units and calls files files. The models that move are listed under K4. Still to come:
-the new screens (K5).
+leads with units and calls files files. The models that move are listed under K4. **K5 is done
+too — the new screens.** Double-click `run_new.bat` at work (`launch_new.command` on the Mac): a
+dark window with five places — Overview (where the loss is: units at laser trim and final test,
+model by model), Model (one page per model: the four stations, a chart per measurement with its
+limits, and the export's lists live — sort, search, copy, open a unit's chart), Findings, Process
+and Settings. Its numbers are the same unit rule as K1-K4, and on a model's page the units behind
+the trim figure can be re-counted from the list: each row says whether it counts and which unit it
+is. `run_v6.bat` still opens the screens you know; nothing was taken from them. **Your move:**
+pull, run `run_new.bat` once (it installs the screens' library, about 85 MB, the first time), and
+say what is wrong or missing. Steps: `BRING_TO_WORK.md`, 2026-12-16.
 
 **Yours to rule on, from K3:** the dollars lost at final test still count every failed TEST, so a
 unit that fails twice is charged twice. Say if it should be once per unit.
@@ -81,7 +89,7 @@ that rested on a final-test verdict has been re-derived on it (B3).
 | **E. Backlog upload** | shipped (E1) | — |
 | **F. Facelift** | steps 1 and 2 shipped; F4 follow-ups shipped | F5 "Inactive" models (+ F4's review gaps) — Claude |
 | **G. Parse fixes** | all built, reviewed and pushed (`422da7a`) | — (the back-fill is yours, optional) |
-| **K. The upgrade: yield you can trust, then new screens** | K1-K4 done 2026-12-16 (one unit rule at both stations; letters are tracks or cups) | Claude: K5 the new screens. James: dollars per failed test or per failed unit? |
+| **K. The upgrade: yield you can trust, then new screens** | K1-K5 done 2026-12-16 (one unit rule at both stations; letters are tracks or cups; the new screens, `run_new.bat`) | James: run `run_new.bat` at work and say what is wrong or missing; dollars per failed test or per failed unit? |
 | **J. Redesign and drift you can trust** | J1–J6 shipped; option B and the finish pass built, reviewed and pushed 2026-10-04 (J8) | James: look at it; the rest of J5 (Unknown + one-off names); J7 option |
 | **I. The app as an .exe for a coworker** | code, build script and steps on `main` (2026-09-30); never built — that needs Windows | James: the first build at work (I5) |
 
@@ -1136,10 +1144,43 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
       33→30, 8508 70→66, 7953 36→32. 23 of the 56 models with 20 or more files move by three
       points or more. Down means a unit needs more than one kind of test and one failed, or a
       re-test failed again; up means failures were re-tested until they passed.
-- [ ] **K5. The new screens.** "the whole idea was to modernize and make it look better." Our
-      own screens, rebuilt as a Python app (PySide6, no browser), in the dark look of the
-      sample James called "interesting": the Overview with where the loss is, a model's page
-      with its summary, SPC and full lists, processing, settings and the exports.
+- [x] **K5. The new screens** (2026-12-16). "the whole idea was to modernize and make it look
+      better." Our own screens, rebuilt as a Python app (PySide6, no browser), in the dark look
+      of the sample James called "interesting". `python -m src --qt`; `run_new.bat` at work,
+      `launch_new.command` on the Mac. Code: `src/laser_trim_analyzer/gui/qt/`.
+      - **Overview** — "Where the loss is": final yield per unit at laser trim and at final
+        test, smoothness, and the dollars lost at final test, for 30 days / 90 days / 12 months
+        / all; under them every model on one sortable list. Double-click a model to open it.
+      - **Model** — one page per model, its lettered tracks or cups under it (a switch picks one).
+        Four stations across the top; every measurement on a list with its mean, spread, spec and
+        how many lots are out; the picked measurement charted lot by lot with its limits, and as a
+        spread. Click a lot or a bar and the unit list narrows to those readings. The lists are
+        the export's sheets, live: Summary, Units, Final test, Smoothness, By month, Findings —
+        sort by any column, search, copy rows into Excel, or "Export to Excel" for the workbook.
+        Double-click a unit for its chart (the app's own print-ready chart; save PNG, PDF or SVG).
+      - **Findings** — every finding on file on one list, by kind; a row opens its model.
+      - **Process** — your folders in order, "Process new files", Stop, a specific folder, live
+        progress with time left. The same pipeline as before (`core/ingest_run`), so the re-link,
+        the drift watch and the findings refresh all still run.
+      - **Settings** — the folders (add, remove, reorder), where the data is, and a button that
+        opens the classic screens.
+      - **Still on the classic screens, on purpose:** per-model specs, model training, alert
+        thresholds, the backlog upload (unit prices), database clean-up and Fix Missing Tracks,
+        the company trend chart and yield by laser. They are used a few times a year; say if any
+        of them belongs on the new screens.
+      - **Every figure opens to its rows.** The unit list has "Counts in yield" (yes, or why not)
+        and "Unit" (name · shop number · day — the yield's own key, `yield_stats.trim_unit_key`).
+        On the work data the distinct units of the rows that count equal the trim figure for all
+        308 models with trim files. The sweep holds this, the plant figures and the month-by-month
+        sums (`check_new_screens_on_database`, made to fail first in
+        `tests/test_sweep_new_screens.py`).
+      - **The coworker's .exe is unchanged:** it stays the V6 screens and carries no Qt
+        (`selfcheck.NOT_IN_A_BUILD`; the spec excludes PySide6).
+      - **One new library:** `PySide6-Essentials==6.12.1` (with `shiboken6`), pinned in
+        `requirements-pinned.txt`. `run_new.bat` installs it into the existing `.venv` the first
+        time; `run_v6.bat` does not need it.
+      - Not in it: the other quality logs (inspection, RMA, turnback, MRB) from the "Where the
+        loss is" sample — they are spreadsheets outside the database, and nothing reads them yet.
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30
 
@@ -1275,6 +1316,8 @@ beside it by hand; no special variant and no data-copying machinery. His own dep
 Dashboard's unit line read the same units, and say which files they left out.
 The same day, K2-K4: a letter ending a model name is a track or a cup of its model; final tests
 link to their own letter's trim; final-test yield is per unit; the export leads with units.
+And K5, the new screens (`run_new.bat`): Overview, Model, Findings, Process, Settings in the dark
+look, on the same unit rule; the classic screens and the coworker's .exe are unchanged.
 
 **2026-10-04:** in the morning, the redesign's follow-ups: each laser charted on the Overview,
 lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6). Then option B

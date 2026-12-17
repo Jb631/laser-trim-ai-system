@@ -1,0 +1,417 @@
+"""The new screens (gui/qt), driven WITHOUT a window: Qt's offscreen platform draws into memory,
+so nothing appears on the screen and nothing takes the keyboard. A scratch database only.
+
+What is pinned here: the window's pages show the app's own figures, a list is the export's rows
+(sorted by value, narrowed by the search and by a drill-down), slow work comes back from its thread
+and a result that arrives late is dropped, a run reads new files through the one pipeline, and the
+packaged build stays what it was (the V6 screens, without Qt).
+"""
+import os
+import sys
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"          # before PySide6 is imported: no window, ever
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import pytest
+from PySide6 import QtWidgets
+from PySide6.QtCore import Qt
+
+from test_ft_unit_yield import _ft
+from test_model_parts import _trim
+
+DAY = datetime(2026, 5, 5, 9, 0)
+NOW = datetime(2026, 6, 1)
+PACKAGE = Path(__file__).resolve().parents[1] / "src" / "laser_trim_analyzer"
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    from laser_trim_analyzer.gui.qt import theme
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    theme.load_fonts()
+    app.setStyleSheet(theme.QSS)
+    return app
+
+
+def _settle(app, cond, seconds=30.0) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not cond():
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    return bool(cond())
+
+
+class FakeConfig:
+    """The three things the pages read from the config, and a save() that only counts."""
+    def __init__(self, path):
+        from laser_trim_analyzer.config import IngestConfig
+        self.ingest = IngestConfig()
+        self.database = SimpleNamespace(path=str(path))
+        self.active_models = SimpleNamespace(model_prices={}, cost_ratio=0.5)
+        self.saved = 0
+
+    def save(self):
+        self.saved += 1
+
+
+def _track(db, analysis_id, *, r=1000.0, lin_pass=True, sweep=False):
+    from laser_trim_analyzer.database.models import StatusType, TrackResult as DBTR
+    arrays = {}
+    if sweep:
+        xs = [float(i) for i in range(11)]
+        arrays = dict(position_data=xs, error_data=[0.001 * (i - 5) for i in range(11)],
+                      upper_limits=[0.05] * 11, lower_limits=[-0.05] * 11, optimal_offset=0.0)
+    with db.session() as s:
+        s.add(DBTR(analysis_id=analysis_id, track_id="TRK1", sigma_gradient=0.01, sigma_threshold=0.05,
+                   status=StatusType.PASS if lin_pass else StatusType.FAIL, sigma_pass=True,
+                   linearity_pass=lin_pass, final_linearity_error_shifted=0.01, untrimmed_resistance=r * 0.8,
+                   trimmed_resistance=r, resistance_change_percent=25.0, linearity_spec=0.05,
+                   linearity_fail_points=0 if lin_pass else 3, **arrays))
+        s.commit()
+
+
+def _seeded(tmp_path):
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    db = DatabaseManager(tmp_path / "qt_pages.db")
+    for n in range(1, 13):                               # 6607: twelve units, the even ones fail
+        ok = n % 2 == 1
+        _track(db, _trim(db, "6607", n, "PASS" if ok else "FAIL", day=DAY + timedelta(days=n)),
+               r=100.0 * n, lin_pass=ok, sweep=(n == 12))
+        _ft(db, "6607", str(n), "PASS", when=DAY + timedelta(days=n, hours=3))
+    # ...and unit 2 was cut again the same day and passed: first-pass and final yield now differ.
+    _track(db, _trim(db, "6607", 2, "PASS", at="10-00 AM", day=DAY + timedelta(days=2, hours=2)), r=200.0)
+    for letter, status in zip("AB", ("PASS", "FAIL")):   # 7953: two cups
+        _track(db, _trim(db, f"7953-{letter}", 1, status), lin_pass=status == "PASS")
+    return db
+
+
+@pytest.fixture
+def win(qapp, tmp_path):
+    from laser_trim_analyzer.gui.qt.app import MainWindow
+    db = _seeded(tmp_path)
+    w = MainWindow(FakeConfig(tmp_path / "qt_pages.db"), db, now=NOW)
+    w.resize(1500, 950)
+    w.show()                                             # offscreen: shown to Qt, not to the screen
+    assert _settle(qapp, lambda: w.pages["overview"].data is not None)
+    yield w
+    w.close()
+
+
+def test_every_module_of_the_new_screens_imports():
+    """The packaged build's check leaves gui/qt out (it has no Qt); this is the check they get."""
+    import importlib
+    names = sorted(p.stem for p in (PACKAGE / "gui" / "qt").glob("*.py") if p.stem != "__init__")
+    assert {"app", "theme", "grid", "model_data", "model_page", "overview_data", "overview_page",
+            "process_page", "settings_page", "unit_chart"} <= set(names)
+    for name in names:
+        importlib.import_module(f"laser_trim_analyzer.gui.qt.{name}")
+
+
+def test_the_packaged_build_stays_the_v6_screens_without_qt():
+    from laser_trim_analyzer import selfcheck
+    assert not [m for m in selfcheck.app_modules(PACKAGE) if ".gui.qt" in m]
+    assert not [n for n in selfcheck.named_imports(PACKAGE) if n.startswith(("PySide6", "shiboken6"))]
+    spec = (PACKAGE.parents[1] / "packaging" / "laser_trim_v6.spec").read_text()
+    excludes = spec.split("EXCLUDES = [", 1)[1].split("]", 1)[0]
+    for name in ("laser_trim_analyzer.gui.qt", "PySide6", "shiboken6"):
+        assert f'"{name}"' in excludes, name
+
+
+def test_the_launcher_and_the_pinned_set_carry_the_new_screens_library():
+    root = PACKAGE.parents[1]
+    pinned = (root / "requirements-pinned.txt").read_text()
+    import PySide6
+    assert f"PySide6-Essentials=={PySide6.__version__}" in pinned       # home and work run the same Qt
+    bat = (root / "run_new.bat").read_text()
+    assert f"PySide6-Essentials=={PySide6.__version__}" in bat and "-m src --qt" in bat
+    assert bat.isascii()
+
+
+def test_the_overview_shows_the_apps_unit_yields_and_one_row_per_model(win):
+    from laser_trim_analyzer.core.yield_stats import compute_ft_unit_yield, compute_unit_yield
+    page = win.pages["overview"]
+    d = page.data
+    assert d.failed == {}
+    u, f = compute_unit_yield(win.db, d.cutoff), compute_ft_unit_yield(win.db, d.cutoff)
+    assert d.tiles["trim"]["big"] == f"{u['final_yield']:.1f}" == "57.1"            # 8 of 14 units, not 7 (first pass)
+    assert "14 units" in d.tiles["trim"]["small"] and "first-pass 50.0%" in d.tiles["trim"]["small"]
+    assert d.tiles["ft"]["big"] == f"{f['final_yield']:.1f}" == "100.0"
+    sheet = d.sheet
+    assert sorted(r[0] for r in sheet.rows) == ["6607", "7953"]          # the cups are under their model
+    row = next(r for r in sheet.rows if r[0] == "7953")
+    assert row[sheet.col("Units trimmed")] == 2 and row[sheet.col("Stored under")] == "7953-A, 7953-B"
+    assert page.table.model().rowCount() == 2
+    image = page.grab().toImage()
+    assert not image.isNull() and image.pixelColor(5, 5) != image.pixelColor(image.width() // 2, 150)
+
+
+def test_a_model_opens_from_the_overview_with_its_lists_and_figures(win, qapp):
+    page = win.pages["model"]
+    win.pages["overview"]._open_row(win.pages["overview"].table.model().index(0, 0))
+    assert _settle(qapp, lambda: page.data is not None)
+    assert page.data.model in ("6607", "7953")
+    win.open_model("6607")
+    assert _settle(qapp, lambda: page.data is not None and page.data.model == "6607")
+    assert win.stack.currentWidget() is page and win.rail.current == "model"
+    assert page.tiles["trim"]["big"] == "58.3" and "12 units" in page.tiles["trim"]["small"]      # 7 of 12
+    assert len(page.grids["units"].view) == 13 and len(page.grids["final_test"].view) == 12       # 13 files, 12 units
+    assert [it["m"].name for it in page.items][page.sel] == "Trimmed resistance"
+    assert not page.grab().toImage().isNull()
+
+
+def test_a_list_opens_in_its_own_order_newest_first_until_a_heading_is_clicked(win, qapp):
+    """Switching sorting on makes Qt ask for a sort by column -1 ("none"). That is the list's own
+    order -- newest first -- not a sort by the last column (the file path), which is what it was."""
+    page = win.pages["model"]
+    win.open_model("6607")
+    assert _settle(qapp, lambda: page.data is not None)
+    for view, first in ((2, ["12", "11", "10"]), (3, ["12", "11", "10"])):       # Units, Final test
+        page.show_view(view)
+        g = page.table.model()
+        assert [r[0] for r in g.view][:3] == first, view
+    page.show_view(2)
+    g = page.table.model()
+    page.table.sortByColumn(g.sheet.col("Serial"), Qt.AscendingOrder)
+    assert [r[0] for r in g.view][:2] == ["1", "10"]                             # a heading was clicked
+    page.table.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)        # ...and un-clicked
+    assert [r[0] for r in g.view][:3] == ["12", "11", "10"]
+    page.search.setText("pass")                                                  # narrowing keeps the order
+    assert [r[0] for r in g.view][:3] == ["11", "9", "7"]
+
+
+def test_a_list_is_sorted_by_value_narrowed_by_the_search_and_copied_with_its_headings(win, qapp):
+    page = win.pages["model"]
+    win.open_model("6607")
+    assert _settle(qapp, lambda: page.data is not None)
+    page.show_view(2)                                    # Units
+    g = page.table.model()
+    col = g.sheet.col("Trimmed resistance")
+    page.table.sortByColumn(col, Qt.DescendingOrder)
+    assert [r[col] for r in g.view][:3] == [1200.0, 1100.0, 1000.0]     # as numbers: as text, 900 would lead
+    page.search.setText("fail")
+    assert len(g.view) == 6 and all(r[g.sheet.col("Status")] == "FAIL" for r in g.view)
+    lines = g.tsv().split("\n")
+    assert lines[0].split("\t")[:3] == ["Serial", "Date", "Status"] and len(lines) == 7
+    page.search.setText("")
+    assert len(g.view) == 13
+
+
+def test_a_bar_of_the_spread_opens_the_readings_in_it_and_clearing_brings_the_rest_back(win, qapp):
+    page = win.pages["model"]
+    win.open_model("6607")
+    assert _settle(qapp, lambda: page.data is not None)
+    item = page.items[page.sel]
+    k = max(range(len(item["hist"]["bins"])), key=lambda i: item["hist"]["bins"][i])
+    page.drill_bin(k)
+    g = page.grids["units"]
+    assert page.view == 2 and page.focus["label"].startswith("readings")
+    assert len(g.view) == item["hist"]["bins"][k] < 13
+    page.clicked("clear", 0)
+    assert page.focus is None and len(g.view) == 13
+
+
+def test_a_result_that_arrives_after_another_model_was_asked_for_is_dropped(win, qapp, monkeypatch):
+    import laser_trim_analyzer.gui.qt.app as qt_app
+    real, late = qt_app.ModelData, threading.Event()
+
+    def first_one_is_slow(db, name, **kw):
+        if name == "6607":
+            time.sleep(0.4)                              # ...so it comes back AFTER the model asked for second
+        data = real(db, name, **kw)
+        if name == "6607":
+            late.set()
+        return data
+    monkeypatch.setattr(qt_app, "ModelData", first_one_is_slow)
+    page = win.pages["model"]
+    win.open_model("6607")
+    win.open_model("7953")                               # asked for before the first has come back
+    assert _settle(qapp, lambda: page.data is not None and page.data.model == "7953")
+    assert _settle(qapp, late.is_set)
+    _settle(qapp, lambda: False, 0.3)                    # let the late result be delivered
+    assert page.data.model == "7953" and page.data.part_choices == ["7953-A", "7953-B"]
+    win.open_model("7953", "7953-B")                     # one cup alone
+    assert _settle(qapp, lambda: page.data.part == "7953-B")
+    assert page.tiles["trim"]["big"] == "0.0" and "7953-B alone" in page.tiles["trim"]["small"]
+
+
+def _click(qapp, page, kind, arg=None):
+    """A real mouse press where the page drew something clickable -- through Qt's own event, at
+    window pixels, so the scaling of a page drawn smaller than its layout is exercised too."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    page.repaint()                                       # what can be clicked is what was last drawn
+    rect = next(r for r, k, a in page.hits if k == kind and (arg is None or a == arg))
+    at = rect.center() * page.zoom()
+    QTest.mouseClick(page, Qt.LeftButton, Qt.NoModifier, QPoint(int(at.x()), int(at.y())))
+    qapp.processEvents()
+
+
+def test_the_mouse_reaches_what_is_drawn_on_a_window_smaller_than_the_layout(win, qapp):
+    page = win.pages["model"]
+    win.resize(1180, 760)                                # smaller than the layout: the page is drawn scaled down
+    win.open_model("6607")
+    assert _settle(qapp, lambda: page.data is not None)
+    assert page.zoom() < 1.0
+    assert page.view == 0
+    _click(qapp, page, "view", 2)                        # the Units tab
+    assert page.view == 2 and page.table.isVisible()
+    _click(qapp, page, "view", 0)
+    assert page.view == 0 and not page.table.isVisible()
+    before = page.period
+    other = next(a for _r, k, a in page.hits if k == "period" and a != before)
+    _click(qapp, page, "period", other)
+    assert page.period == other
+    overview = win.pages["overview"]                     # ...and on the plant page: the period control
+    win.show_page("overview")
+    assert _settle(qapp, lambda: overview.data is not None)
+    _click(qapp, overview, "period", 3)                  # All
+    assert overview.period == 3
+    assert _settle(qapp, lambda: overview.data is not None and overview.data.days is None)
+    from PySide6.QtTest import QTest
+    QTest.mouseClick(win.rail, Qt.LeftButton, Qt.NoModifier, win.rail._rect(4).center().toPoint())   # Settings
+    assert win.rail.current == "settings" and win.stack.currentWidget() is win.pages["settings"]
+
+
+def test_slow_work_runs_off_the_windows_thread_and_its_result_comes_back_on_it(win, qapp):
+    seen = {}
+
+    def work():
+        seen["work"] = threading.current_thread()
+        return 7
+
+    def then(result, error):
+        seen["then"] = threading.current_thread()
+        seen["got"] = (result, error)
+    win.background(work, then)
+    assert _settle(qapp, lambda: "then" in seen)
+    assert seen["work"] is not threading.main_thread()
+    assert seen["then"] is threading.main_thread()       # a widget may only be touched from here
+    assert seen["got"] == (7, None)
+    seen.clear()
+    win.background(lambda: 1 / 0, then)                  # a failure is handed back, never swallowed
+    assert _settle(qapp, lambda: "then" in seen)
+    assert seen["got"][0] is None and isinstance(seen["got"][1], ZeroDivisionError)
+
+
+def test_a_name_with_nothing_on_record_says_so(win, qapp):
+    page = win.pages["model"]
+    win.open_model("0000")
+    assert _settle(qapp, lambda: "Nothing is on record" in page.message)
+    assert page.data is None
+
+
+def test_typing_part_of_a_model_number_finds_it():
+    from laser_trim_analyzer.gui.qt.app import match_models
+    models = [("6607", 900), ("8232-1", 500), ("7660", 40), ("8660", 7)]
+    assert [m for m, _n in match_models(models, "66")] == ["6607", "7660", "8660"]     # starts-with first
+    assert match_models(models, "  ") == models and match_models(models, "zz") == []
+
+
+def test_a_units_document_is_the_apps_own_chart_and_a_row_without_a_sweep_says_so(win, qapp):
+    from laser_trim_analyzer.gui.qt.unit_chart import figure_image, unit_figure
+    page = win.pages["model"]
+    win.open_model("6607")
+    assert _settle(qapp, lambda: page.data is not None)
+    g = page.grids["units"]
+    by_serial = {r[0]: g.sheet.record[id(r)] for r in g.sheet.rows}
+    fig, data, said = unit_figure(win.db, by_serial["12"])
+    assert fig is not None and len(data["error_data"]) == 11 and "final test" in said.lower()
+    image = figure_image(fig)
+    assert image.width() > 800 and image.height() > 600
+    fig2, data2, said2 = unit_figure(win.db, by_serial["1"])
+    assert (fig2, data2, said2) == (None, None, "This trim file has no stored sweep to draw.")
+    ft = page.grids["final_test"]
+    assert unit_figure(win.db, ft.record(0)) == (None, None, "This final test has no stored sweep to draw.")
+
+
+def test_process_new_files_runs_the_one_pipeline_and_the_figures_reload(win, qapp, tmp_path, monkeypatch):
+    import laser_trim_analyzer.database as dbpkg
+    import laser_trim_analyzer.database.manager as mgr
+    from laser_trim_analyzer.config import Config
+    monkeypatch.setattr(mgr, "_db_manager", win.db)      # anything that asks for "the" database gets this one
+    monkeypatch.setattr(dbpkg, "_db_manager", win.db, raising=False)
+    cfg = Config()                                       # the processor's settings; never saved
+    cfg.database.path = Path(win.config.database.path)
+    win.config = cfg
+    page = win.pages["process"]
+    win.show_page("process")
+    assert page.start() is False                         # no folders remembered: nothing to run
+    empty = tmp_path / "share"
+    empty.mkdir()
+    reloads = []
+    monkeypatch.setattr(win, "data_changed", lambda: reloads.append(1))
+    assert page.start([str(empty)]) is True
+    assert page.running and not page.go.isEnabled() and win.rail.busy
+    assert page.start([str(empty)]) is False             # one run at a time
+    assert _settle(qapp, lambda: not page.running, 60)
+    assert page.go.isEnabled() is False and page.one.isEnabled() and not win.rail.busy     # still no remembered folders
+    assert "1 folder" in page.summary.text() and reloads == [1]
+
+
+def test_a_run_that_breaks_says_so_gives_the_buttons_back_and_the_next_run_starts_clean(win, qapp, tmp_path, monkeypatch):
+    import laser_trim_analyzer.gui.qt.process_page as pp
+    from laser_trim_analyzer.core.ingest_run import IngestReport
+    page = win.pages["process"]
+    win.show_page("process")
+    folder = tmp_path / "share"
+    folder.mkdir()
+    monkeypatch.setattr(win, "data_changed", lambda: None)
+
+    def breaks(*a, **k):
+        raise OSError("invented: the share went away")
+    monkeypatch.setattr(pp.ingest_run, "run_folders", breaks)
+    assert page.start([str(folder)]) is True
+    assert _settle(qapp, lambda: not page.running)
+    assert page.summary.text() == "Stopped: OSError: invented: the share went away"
+    assert page.summary.property("role") == "bad"                    # drawn as a failure, not as a result
+    assert page.one.isEnabled() and not page.stop_btn.isEnabled() and not win.rail.busy
+    assert "error" in win.status.text()
+    monkeypatch.setattr(pp.ingest_run, "run_folders", lambda *a, **k: IngestReport())
+    assert page.start([str(folder)]) is True
+    assert page.summary.text() == "" and page.summary.property("role") in (None, "")     # the old failure is gone
+    assert _settle(qapp, lambda: not page.running)
+    assert page.summary.property("role") in (None, "") and not page.summary.text().startswith("Stopped")
+
+
+def test_the_folder_list_is_the_configs_and_every_change_is_saved(win, tmp_path):
+    from laser_trim_analyzer.gui.qt.settings_page import classic_command
+    page = win.pages["settings"]
+    win.show_page("settings")
+    a, b = tmp_path / "laser", tmp_path / "final test"
+    a.mkdir()
+    b.mkdir()
+    assert page.add_folder(str(a)) and page.add_folder(str(b)) and not page.add_folder(str(a))
+    assert win.config.ingest.folders == [str(a), str(b)] and win.config.saved == 2
+    page.folders.setCurrentRow(1)
+    page.move(-1)
+    assert win.config.ingest.folders == [str(b), str(a)] and win.config.saved == 3
+    page.folders.setCurrentRow(0)
+    page.remove()
+    assert win.config.ingest.folders == [str(a)] and page.folders.count() == 1
+    assert "Database:" in page.facts.text() and "PySide6" in page.facts.text()
+    assert classic_command() == [sys.executable, "-m", "laser_trim_analyzer", "--v6"]
+
+
+def test_the_entry_point_starts_the_new_screens_on_the_apps_own_database(monkeypatch):
+    import laser_trim_analyzer.database.manager as mgr
+    import laser_trim_analyzer.gui.qt.app as qt_app
+    from laser_trim_analyzer.__main__ import main
+    seen = {}
+
+    def fake_run(config):
+        seen["allowed"] = mgr._default_database_allowed
+        seen["config"] = config
+        return 0
+    monkeypatch.setattr(mgr, "_default_database_allowed", False)     # put back after the test, whatever main() does
+    monkeypatch.setattr(qt_app, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer", "--qt"])
+    with pytest.raises(SystemExit) as stop:
+        main()
+    assert stop.value.code == 0 and seen["allowed"] is True and seen["config"] is not None

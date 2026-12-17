@@ -1,5 +1,34 @@
 # Taking V6 to work — first-day checklist
 
+## ⚡ 2026-12-16 — the new screens, and yield per unit you can check (pull, then `run_new.bat`)
+
+1. `git pull` in `C:\dev\laser-trim-ai-system`.
+2. Double-click **`run_new.bat`**. The first time it installs one library into the `.venv` you
+   already have (PySide6, about 85 MB — it needs the internet or the proxy once, like the first
+   install did). If that step is refused, nothing else is touched: `run_v6.bat` still opens the
+   screens you know, and tell me what the message said.
+3. The window opens on **Overview — "Where the loss is"**: final yield per unit at laser trim and
+   at final test for the last 90 days, and every model on one list under them. Change the period
+   at the top right. Double-click a model.
+4. On a **Model** page: click the model's name (or Ctrl+K) to open another. Click a measurement
+   on the left list to chart it; click a lot on the chart, or a bar of the spread, and the Units
+   list opens on just those readings. The tabs across the top (Summary · Units · Final test ·
+   Smoothness · By month · Findings) are the export's sheets, live: click a column to sort, type
+   to search, "Copy rows" to paste into Excel, "Export to Excel" for the whole workbook.
+   Double-click a unit for its chart; Save… writes PNG, PDF or SVG.
+5. **Check a number yourself.** On the Units tab, "Counts in yield" says yes or why not, and
+   "Unit" names the unit (name · shop number · day). Copy the rows into Excel, keep the rows that
+   say yes, count the distinct Units: that is the units figure on the Laser trim card (All).
+6. **Process** reads your folders exactly as before. **Settings** holds the folder list and a
+   button to the classic screens, where per-model specs, model training, alert thresholds, the
+   backlog upload and clean-up still live.
+7. What changed in the numbers (K1-K4, already in `run_v6.bat` too): yield is per unit at both
+   stations; 8508's four tracks are one unit; a final-tested unit passes only when every kind of
+   test it needs passes. The models that move are listed in `TRACKER.md` under K4. The model
+   export's Monthly summary now leads with units.
+8. One thing waits on you: the dollars lost at final test still charge every failed TEST (a unit
+   that fails twice is charged twice). Say if it should be once per unit.
+
 ## ⚡ 2026-10-04 evening — option B: the Overview as a list with its detail, a status bar, and a finish pass (pull, then look)
 
 You said TMOG "feels more like a finished peice of software", picked B, and Marcellus for titles

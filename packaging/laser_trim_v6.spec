@@ -115,6 +115,8 @@ DATAS += collect_data_files("customtkinter")
 EXCLUDES = [
     "laser_trim_analyzer.tests",      # the in-package test stub
     "pytest", "_pytest",              # the test runner, if this venv has it
+    # The new screens and their library: this build is the V6 screens (selfcheck.NOT_IN_A_BUILD).
+    "laser_trim_analyzer.gui.qt", "PySide6", "shiboken6",
 ]
 
 a = Analysis(

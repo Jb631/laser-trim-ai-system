@@ -175,6 +175,22 @@ def stored_names(db, model: str) -> dict:
             "smoothness": smoothness, "parts": parts}
 
 
+def trim_unit_key(stored: str, unit_id: str) -> tuple:
+    """(model, unit key, track letter or None): the unit a trim file belongs to.
+
+    The key is the file's stored unit id, "<stored name>/<shop number>/<day>" -- except for a
+    model whose lettered tracks are cut together (TRACKS_ON_ONE_ELEMENT), where it is
+    "<model>/<shop number>/<day>" and the letter is returned as the file's section. The ONE place
+    this is decided: the yields group by it (_unit_attempts) and the new Model page's unit list
+    shows it (gui/qt/model_data), so a figure can be re-counted from the rows it opens to."""
+    mdl, letter = split_part(stored)
+    if letter is not None and mdl in TRACKS_ON_ONE_ELEMENT:
+        shop_day = unit_id.rsplit("/", 2)[1:]            # "<name>/<shop>/<day>" -> shop, day
+        if len(shop_day) == 2:
+            return mdl, f"{mdl}/{shop_day[0]}/{shop_day[1]}", letter
+    return mdl, unit_id, None
+
+
 def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] = None):
     """Trim files grouped into units, then sections, then attempts in the order they were made.
 
@@ -233,12 +249,8 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
             if cutoff is None or when[0] >= cutoff:
                 left_out[reason] += 1
             continue
-        mdl, letter = split_part(stored)
-        section = _section_of(fname, serial)
-        if letter is not None and mdl in TRACKS_ON_ONE_ELEMENT:
-            shop_day = uid.rsplit("/", 2)[1:]            # "<name>/<shop>/<day>" -> shop, day
-            if len(shop_day) == 2:
-                uid, section = f"{mdl}/{shop_day[0]}/{shop_day[1]}", letter
+        mdl, uid, track = trim_unit_key(stored, uid)
+        section = track if track is not None else _section_of(fname, serial)
         names.setdefault(mdl, set()).add(stored)
         by_unit.setdefault((mdl, uid), {}).setdefault(section, []).append(
             (when, _status_name(status)))
@@ -458,6 +470,13 @@ def _ft_shop_and_section(filename: str, serial) -> tuple:
     letter = rest.upper() if re.fullmatch(r"[A-Za-z]{1,2}", rest) else ""
     kinds = [name for name, rx in _FT_KINDS if rx.search(filename or "")]
     return m.group(1).upper() + m.group(2), " ".join(([letter] if letter else []) + kinds)
+
+
+def ft_unit_and_kind(filename: str, serial) -> tuple:
+    """(unit number, kind of test) of a final-test file, as the unit rule reads it -- for a screen
+    that lists the tests and says which unit and which kind each one is. (None, "") when the
+    serial is not a unit's number."""
+    return _ft_shop_and_section(filename, serial)
 
 
 def _ft_names(db, model: str):

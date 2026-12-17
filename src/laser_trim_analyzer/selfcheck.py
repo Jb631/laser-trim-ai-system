@@ -147,6 +147,17 @@ def package_directory() -> Path:
     return Path(__file__).resolve().parent
 
 
+# The new screens (gui/qt, 2026-12-16) need PySide6, which a packaged build does not carry: that
+# build is the V6 screens, handed to one coworker. They are left out of what a build must contain
+# -- here, by name, and the spec excludes them -- and tests/test_qt_pages.py imports every one of
+# them from source instead.
+NOT_IN_A_BUILD = (("gui", "qt"),)
+
+
+def _in_a_build(parts) -> bool:
+    return parts[0] != "tests" and tuple(parts[:2]) not in NOT_IN_A_BUILD
+
+
 def app_modules(package_dir: Union[str, Path, None] = None) -> List[str]:
     """Every module of the app by dotted name, walked from a SOURCE tree: not the in-package
     `tests`, and not `__main__` (the entry point itself -- importing it again would set logging
@@ -155,7 +166,7 @@ def app_modules(package_dir: Union[str, Path, None] = None) -> List[str]:
     names = []
     for path in sorted(root.rglob("*.py")):
         parts = list(path.relative_to(root).with_suffix("").parts)
-        if parts[0] == "tests" or parts[-1] == "__main__":
+        if not _in_a_build(parts) or parts[-1] == "__main__":
             continue
         if parts[-1] == "__init__":
             parts.pop()
@@ -171,7 +182,7 @@ def named_imports(package_dir: Union[str, Path, None] = None) -> List[str]:
     root = Path(package_dir) if package_dir is not None else package_directory()
     names = set()
     for path in sorted(root.rglob("*.py")):
-        if path.relative_to(root).parts[0] == "tests":
+        if not _in_a_build(path.relative_to(root).parts):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):

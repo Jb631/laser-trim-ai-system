@@ -1,0 +1,185 @@
+"""The plant's page -- where the loss is -- and the page of every finding.
+
+Both are a few headline figures over ONE list, and a row of either opens its model. The figures
+are `OverviewData`'s (gui/qt/overview_data.py): units at both stations by the one unit rule.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from PySide6 import QtWidgets
+from PySide6.QtCore import QRectF, Qt
+
+from laser_trim_analyzer.gui.qt import theme
+from laser_trim_analyzer.gui.qt.grid import Grid, make_table, show_grid
+from laser_trim_analyzer.gui.qt.model_data import Sheet
+from laser_trim_analyzer.gui.qt.overview_data import PERIODS, OverviewData
+from laser_trim_analyzer.gui.qt.theme import DIM, FAINT, TEXT, WARN, T, card
+
+M = 28
+STATIONS = (("trim", "LASER TRIM"), ("ft", "FINAL TEST"), ("sm", "OUTPUT SMOOTHNESS"), ("money", "LOST AT FINAL TEST"))
+
+
+class ListPage(theme.Painted):
+    """A painted head over one list with a search box and Copy rows. Subclasses say where the
+    list starts (`list_top`) and paint the head."""
+    list_top = 150
+    find_hint = "Find…"
+
+    def __init__(self, host, parent=None):
+        super().__init__(parent)
+        self.host = host
+        self.grid: Optional[Grid] = None
+        self.message = ""
+        self.table = make_table(self)
+        self.table.hide()
+        self.table.doubleClicked.connect(self._open_row)
+        self.search = QtWidgets.QLineEdit(self, placeholderText=self.find_hint)
+        self.search.setClearButtonEnabled(True)
+        self.search.hide()
+        self.search.textChanged.connect(lambda _t: self.narrow())
+
+    def set_sheet(self, sheet: Sheet) -> None:
+        self.grid = Grid(sheet)
+        show_grid(self.table, self.grid, widest=560)
+        self.narrow()
+        self.place()
+        self.table.show()
+        self.search.show()
+        self.update()
+
+    def keep(self):
+        return None
+
+    def narrow(self) -> None:
+        if self.grid is not None:
+            self.grid.apply(self.search.text(), None, self.keep())
+            self.update()
+
+    def place(self) -> None:
+        W, H = self.logical()
+        top = self.list_top
+        self.table.setGeometry(self.box(M + 10, top + 66, W - 2 * M - 20, H - top - 66 - 44 - 12))
+        self.search.setGeometry(self.box(W - M - 132 - 330, top + 10, 318, 36))
+
+    def resizeEvent(self, _e):
+        self.place()
+
+    def _open_row(self, index) -> None:
+        row = self.grid.view[index.row()]
+        rec = self.grid.record(index.row())
+        model = (rec or {}).get("model") or row[self.grid.sheet.col("Model")]
+        if model:
+            self.host.open_model(model)
+
+    def list_head(self, p, W, H, title: str, hint: str) -> None:
+        top = self.list_top
+        r = QRectF(M, top, W - 2 * M, H - top - 44)
+        card(p, QRectF(r.left(), r.top() + 56, r.width(), r.height() - 56))
+        x = r.left() + 2
+        x += T(p, QRectF(x, r.top() + 8, 560, 36), title, 24, TEXT, medium=True, elide=False) + 14
+        T(p, QRectF(x, r.top() + 16, 300, 24), f"{len(self.grid.view):,} rows" if self.grid else "", 13, DIM, elide=False)
+        if self.grid is not None:
+            theme.button(p, QRectF(r.right() - 120, r.top() + 10, 120, 36), "Copy rows", self.hits, "copy")
+        T(p, QRectF(M, H - 30, W - 2 * M, 18), hint, 11.5, FAINT)
+
+    def clicked(self, kind, arg) -> None:
+        if kind == "copy" and self.grid is not None:
+            picked = sorted(ix.row() for ix in self.table.selectionModel().selectedRows())
+            QtWidgets.QApplication.clipboard().setText(self.grid.tsv(picked or None))
+            self.host.say(f"{len(picked) or len(self.grid.view):,} rows copied — paste them into Excel.")
+
+
+class OverviewPage(ListPage):
+    list_top = 262
+    find_hint = "Find a model…"
+
+    def __init__(self, host, parent=None):
+        super().__init__(host, parent)
+        self.data: Optional[OverviewData] = None
+        self.period = 1                                  # 90 days
+        self.message = "Working out the plant's numbers…"
+
+    def set_data(self, data: OverviewData) -> None:
+        self.data, self.message = data, ""
+        self.set_sheet(data.sheet)
+
+    def set_message(self, text: str) -> None:
+        self.message = text
+        self.update()
+
+    def paint(self, p, W, H) -> None:
+        d = self.data
+        T(p, QRectF(M, 22, 300, 14), "THE PLANT", 10.5, FAINT, medium=True, track=1.6)
+        nw = T(p, QRectF(M, 36, 600, 42), "Where the loss is", 34, TEXT, medium=True, elide=False)
+        T(p, QRectF(M + nw + 18, 45, 500, 20), self.message or (d.span if d else ""), 12.5, DIM)
+        r = theme.segments(p, [n for n, _d in PERIODS], self.period, self.hits, "period", right=W - M, y=36)
+        T(p, QRectF(r.left() - 80, r.top(), 70, 38), "PERIOD", 10.5, FAINT, medium=True, track=1.6,
+          align=(Qt.AlignRight, Qt.AlignVCenter))
+        gap = 20
+        w = (W - 2 * M - 3 * gap) / 4
+        for i, (key, label) in enumerate(STATIONS):
+            cr = QRectF(M + i * (w + gap), 96, w, 146)
+            card(p, cr)
+            tile = (d.tiles[key] if d else {"big": "…", "unit": "", "word": "", "small": ""})
+            x, y = cr.left() + 20, cr.top() + 16
+            T(p, QRectF(x, y, w - 40, 14), label, 10.5, DIM, medium=True, track=1.6)
+            bw = T(p, QRectF(x, y + 20, w - 40, 46), tile["big"], 38, TEXT, medium=True, elide=False)
+            if tile["unit"]:
+                T(p, QRectF(x + bw + 3, y + 37, 20, 24), tile["unit"], 18, DIM, medium=True, elide=False)
+            T(p, QRectF(x + bw + (24 if tile["unit"] else 9), y + 39, 160, 22), tile["word"], 13, DIM)
+            T(p, QRectF(x, y + 74, w - 40, 50), tile["small"], 11.5, DIM, wrap=True, align=(Qt.AlignLeft, Qt.AlignTop))
+        hint = ("Units, not files: a unit is a model, a shop number and a day at the laser; at final test it passes "
+                "only when every test it needs passes · double-click a model to open its page")
+        self.list_head(p, W, H, "Model by model", hint)
+        if d is not None and d.failed:
+            T(p, QRectF(M, H - 30, W - 2 * M, 18), "Could not be worked out, so it is missing here, not zero: "
+              + "; ".join(f"{k} ({v})" for k, v in d.failed.items()), 12, WARN, medium=True)
+
+    def clicked(self, kind, arg) -> None:
+        if kind == "period" and arg != self.period:
+            self.period = arg
+            self.host.load_overview(PERIODS[arg][1])
+        else:
+            super().clicked(kind, arg)
+
+
+class FindingsPage(ListPage):
+    list_top = 96
+    find_hint = "Find a model, a setting, a word…"
+
+    def __init__(self, host, parent=None):
+        super().__init__(host, parent)
+        self.kinds, self.kind = ["All"], 0
+        self.message = "Reading the findings…"
+
+    def set_sheet(self, sheet: Sheet) -> None:
+        seen = []
+        for r in sheet.rows:
+            if r[0] not in seen:
+                seen.append(r[0])
+        self.kinds, self.kind, self.message = ["All"] + seen, 0, ""
+        super().set_sheet(sheet)
+
+    def keep(self):
+        if self.kind == 0:
+            return None
+        want = self.kinds[self.kind]
+        return lambda r: r[0] == want
+
+    def paint(self, p, W, H) -> None:
+        T(p, QRectF(M, 22, 300, 14), "THE PLANT", 10.5, FAINT, medium=True, track=1.6)
+        nw = T(p, QRectF(M, 36, 600, 42), "What the data says", 34, TEXT, medium=True, elide=False)
+        T(p, QRectF(M + nw + 18, 45, 420, 20), self.message, 12.5, DIM)
+        if len(self.kinds) > 1:
+            theme.segments(p, self.kinds, self.kind, self.hits, "kind", right=W - M, y=36, strong=False)
+        self.list_head(p, W, H, "Findings" if self.kind == 0 else self.kinds[self.kind],
+                       "Worked out from the data on file, and again for a model whenever new files of it are read "
+                       "in · “Worth” says what it is counted in · double-click a row to open its model")
+
+    def clicked(self, kind, arg) -> None:
+        if kind == "kind":
+            self.kind = arg
+            self.narrow()
+        else:
+            super().clicked(kind, arg)

@@ -1278,6 +1278,148 @@ def check_units_by_model_on_database(db, raw) -> None:
           f"{sum(v['failed'] for v in per_model.values()):,}")
 
 
+def _leading_count(text_, word):
+    """The count a station's line under its figure leads with ("2,444 units · first-pass ...") or
+    names ("... · 323 failed · ..."): None when the line does not say it."""
+    m = re.search(r"(?:^|· )([\d,]+) " + word + r"s?\b", text_ or "")
+    return int(m.group(1).replace(",", "")) if m else None
+
+
+def check_new_screens_on_database(db, raw) -> None:
+    """The new screens (gui/qt, TRACKER K5, 2026-12-16) show the app's rules, and every figure
+    opens to its rows:
+      * the plant page: every part was worked out; its trim and final-test figures are FINAL yield
+        per unit by the one unit rule, and its 'Model by model' list adds up to them -- units
+        trimmed, units final-tested, units failed at final test -- over the page's own 90 days and
+        over the whole record;
+      * a model's page -- the model with the most trim rows, every model whose tracks are cut
+        together, and the busiest model stored as cups: every part loaded; its unit list holds
+        every trim row SQL has; the units behind its trim figure are the distinct "Unit" of the
+        list's own rows marked "Counts in yield: yes", and both are this file's own SQL count;
+        its month-by-month units add up to the same number at both stations;
+      * every list has one cell per column heading, and every finding on file is on the findings
+        list under a model the findings name.
+    Made to FAIL first (tests/test_sweep_new_screens.py): first-pass shown as final, a model
+    dropped from the list, a unit keyed apart from the rule, a suspect file counted, a month lost,
+    a part that failed to load. Nothing to compare is a WARN, never a PASS."""
+    from laser_trim_analyzer.core.yield_stats import (
+        compute_ft_unit_yield, compute_unit_yield)
+    from laser_trim_analyzer.gui.qt.model_data import ModelData
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData, findings_sheet
+    horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    far_back = datetime.now() - timedelta(days=36500)
+    sheets = []
+
+    # ---- the plant page, at its own 90 days and over the whole record
+    for days, label in ((90, "90 days"), (None, "whole record")):
+        ov = OverviewData(db, days=days)
+        sheets.append((f"the plant page's model list ({label})", ov.sheet))
+        check(f"new screens: the plant page worked out every part ({label})", not ov.failed,
+              f"could not be worked out: {ov.failed}" if ov.failed else "trim, final test, smoothness, dollars, models")
+        cutoff = ov.cutoff if ov.cutoff is not None else far_back
+        u, f = compute_unit_yield(db, cutoff), compute_ft_unit_yield(db, cutoff)
+        total = lambda title: sum(r[ov.sheet.col(title)] or 0 for r in ov.sheet.rows)
+        if not u["gradeable_units"]:
+            warn(f"new screens: no trimmed unit in the plant page's window ({label}) -- its trim "
+                 "figure is checked on nothing")
+        else:
+            trim = ov.tiles.get("trim") or {}
+            said = _leading_count(trim.get("small"), "unit")
+            check(f"new screens: the plant page's trim figure is final yield per unit, and its model "
+                  f"list adds up to its units ({label})",
+                  trim.get("big") == f"{u['final_yield']:.1f}" and trim.get("word") == "final yield"
+                  and said == u["gradeable_units"] == total("Units trimmed"),
+                  f"page {trim.get('big')}% {trim.get('word')} of {said} units; rule final "
+                  f"{u['final_yield']:.1f}% (first pass {u['first_pass_yield']:.1f}%) of "
+                  f"{u['gradeable_units']}; the list's models add up to {total('Units trimmed')}")
+        if not f["gradeable_units"]:
+            warn(f"new screens: no final-tested unit in the plant page's window ({label}) -- its "
+                 "final-test figure is checked on nothing")
+        else:
+            ft = ov.tiles.get("ft") or {}
+            said, said_failed = _leading_count(ft.get("small"), "unit"), _leading_count(ft.get("small"), "failed")
+            check(f"new screens: the plant page's final-test figure is final yield per unit, and its "
+                  f"model list adds up to its units and its failed units ({label})",
+                  ft.get("big") == f"{f['final_yield']:.1f}" and ft.get("word") == "final yield"
+                  and said == f["gradeable_units"] == total("Units final-tested")
+                  and said_failed == f["failed_units"] == total("Units failed at final test"),
+                  f"page {ft.get('big')}% of {said} units, {said_failed} failed; rule final "
+                  f"{f['final_yield']:.1f}% of {f['gradeable_units']}, {f['failed_units']} failed; the "
+                  f"list adds up to {total('Units final-tested')} and {total('Units failed at final test')}")
+
+    # ---- a model's page: the busiest, the tracks cut together, the busiest stored as cups
+    by_name = raw.execute("SELECT model, COUNT(*) FROM analysis_results WHERE model IS NOT NULL "
+                          "AND model != '' GROUP BY model ORDER BY COUNT(*) DESC").fetchall()
+    picked = []
+    if by_name:
+        picked.append((_sweep_model_and_letter(by_name[0][0])[0], "the most trim rows"))
+    for name, _n in by_name:
+        base, letter = _sweep_model_and_letter(name)
+        if letter is not None and base in _SWEEP_TRACKS_CUT_TOGETHER and base not in [m for m, _w in picked]:
+            picked.append((base, "tracks cut together"))
+    cups = next((_sweep_model_and_letter(name)[0] for name, _n in by_name
+                 if _sweep_model_and_letter(name)[1] is not None
+                 and _sweep_model_and_letter(name)[0] not in _SWEEP_TRACKS_CUT_TOGETHER), None)
+    if cups is not None and cups not in [m for m, _w in picked]:
+        picked.append((cups, "stored as cups"))
+    if not by_name:
+        warn("new screens: no trim file on this copy -- no model's page is checked")
+    if by_name and len(picked) < 3:
+        warn("new screens: this copy has no model with tracks cut together, or none stored as "
+             f"cups -- only {[w for _m, w in picked]} checked")
+    for model, why in picked:
+        md = ModelData(db, model)
+        for key, sheet in md.sheets.items():
+            sheets.append((f"{model}'s {sheet.title}", sheet))
+        check(f"new screens: {model}'s page loaded every part ({why})", not md.failed,
+              f"failed to load: {md.failed}" if md.failed else f"{len(md.sheets)} lists, {len(md.measures)} measurements")
+        units = md.sheets.get("units")
+        if units is None:
+            check(f"new screens: {model}'s unit list is there to be checked", False, "no unit list was built")
+            continue
+        marks = ",".join("?" * len(md.trim_names))
+        n_sql = raw.execute(
+            "SELECT COUNT(*) FROM analysis_results a LEFT JOIN track_results t ON t.analysis_id = a.id "
+            f"WHERE a.model IN ({marks})", tuple(md.trim_names)).fetchone()[0]
+        check(f"new screens: {model}'s unit list holds every trim row on record", len(units.rows) == n_sql > 0,
+              f"list {len(units.rows)}, SQL {n_sql}, stored under {md.trim_names}")
+        unit_col = units.col("Unit")
+        on_list = {r[unit_col] for r in units.rows if r[units.counts_col] == "yes"}
+        own = _sweep_trim_units(raw, md.model, md.trim_names, horizon)
+        tile = md.tiles(None).get("trim") or {}
+        said = _leading_count(tile.get("small"), "unit")
+        check(f"new screens: the units behind {model}'s trim figure are the list's own rows that "
+              "count, and this file's SQL count", len(on_list) == own == said and own > 0,
+              f"figure says {said} units; distinct units of the list's rows marked yes {len(on_list)}; "
+              f"this file's SQL {own}; the figure's line: {str(tile.get('small'))[:90]!r}")
+        months = md.sheets.get("months")
+        f_all = compute_ft_unit_yield(db, far_back, model=md.model)
+        if months is None:
+            check(f"new screens: {model}'s month-by-month list is there to be checked", False, "not built")
+        else:
+            add = lambda title: sum(r[months.col(title)] or 0 for r in months.rows)
+            check(f"new screens: {model}'s month-by-month units add up to its figures at both stations",
+                  add("Units trimmed") == own and add("Units final-tested") == f_all["gradeable_units"],
+                  f"months add up to {add('Units trimmed')} trimmed (figure {own}) and "
+                  f"{add('Units final-tested')} final-tested (rule {f_all['gradeable_units']})")
+
+    # ---- the findings list, and the shape of every list
+    found = db.get_process_findings()
+    fs = findings_sheet(db)
+    sheets.append(("the findings list", fs))
+    if not found:
+        warn("new screens: no finding on this copy -- the findings list is checked on nothing")
+    else:
+        models = {f.get("model") for f in found}
+        strangers = sorted({r[fs.col("Model")] for r in fs.rows} - models)
+        check("new screens: every row of the findings list is a model the findings name, and there "
+              "is at least one row", bool(fs.rows) and not strangers,
+              f"{len(found)} findings on file, {len(fs.rows)} rows; models not in the findings: {strangers[:5]}")
+    ragged = [name for name, sh in sheets if any(len(r) != len(sh.cols) for r in sh.rows)]
+    check("new screens: every list row has one cell per column heading", not ragged,
+          f"{len(sheets)} lists; a row of the wrong width in: {ragged}")
+
+
 def check_overview_money_on_database(db, raw, config=None) -> None:
     """The Overview's dollars lost at final test (option B, 2026-10-04; finish item 13: the dollars
     hidden on Company trends, on the Overview), held to INDEPENDENT SQL with the CONFIG's prices:
@@ -5518,6 +5660,9 @@ def main() -> int:
     # ---- yield per unit, by model, at both stations (K2/K3)
     with _guard("units by model: letters, links and final-test units"):
         check_units_by_model_on_database(db, raw)
+    # ---- the new screens (gui/qt): the app's rules, and every figure opens to its rows (K5)
+    with _guard("new screens: the plant page, a model's page, the findings list"):
+        check_new_screens_on_database(db, raw)
     # ---- the screens count what they draw; a failed load is never a zero (final review M9)
     with _guard("screens: each count is the rows its section is handed"):
         check_screens_count_what_they_draw(db)

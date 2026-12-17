@@ -1,0 +1,163 @@
+"""The sweep's checks of the new screens (gui/qt) are made to fail first (CLAUDE.md: a check that
+cannot fail proves nothing).
+
+scripts/app_qa_sweep.check_new_screens_on_database holds the plant page, a model's page and the
+findings list to the unit rule, to each other and to its own SQL. Each test below breaks ONE thing
+in the screens' data and asserts the check that owns it turns red. The sweep stubs tkinter at
+import, so it runs in a subprocess (tests/test_sweep_db_checks.py's runner); no window is opened,
+and the screens' data needs no Qt.
+"""
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from test_ft_unit_yield import _ft
+from test_model_parts import _trim
+from test_sweep_db_checks import _run_code
+
+NOW = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+TRIM_DAY = (NOW - timedelta(days=40)).replace(hour=0)
+
+
+def _scratch(tmp_path):
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    db = DatabaseManager(tmp_path / "screens.db")
+    for shop in range(1, 9):                                # 6607: the most trim rows; even units fail first
+        _trim(db, "6607", shop, "PASS" if shop % 2 else "FAIL", day=TRIM_DAY - timedelta(days=shop * 9))
+    _trim(db, "6607", 2, "PASS", at="10-00 AM", day=TRIM_DAY - timedelta(days=18) + timedelta(hours=2))   # cut again: passes
+    _trim(db, "6607", 77, "PASS", day=TRIM_DAY)             # marked suspect below: a row, never a unit
+    _trim(db, "6607", 78, "UNTRIMMED", day=TRIM_DAY)        # never cut: a row, never a unit
+    for shop in (11, 12):                                   # 8508: four tracks, one unit
+        for i, letter in enumerate("ABCD"):
+            _trim(db, f"8508-{letter}", shop, "PASS", at=f"{8 + i}-00 AM", day=TRIM_DAY)
+    _trim(db, "7953-A", 3, "PASS", day=TRIM_DAY)            # cups: each its own unit
+    _trim(db, "7953-B", 3, "FAIL", day=TRIM_DAY)
+    for shop in (1, 2, 3):
+        _ft(db, "6607", shop, "PASS", when=NOW - timedelta(days=20))
+    _ft(db, "6607", 4, "FAIL", when=NOW - timedelta(days=20))
+    _ft(db, "6607", 4, "PASS", when=NOW - timedelta(days=13))      # re-tested: one unit, passes in the end
+    _ft(db, "6607", 5, "FAIL", when=NOW - timedelta(days=150))
+    return db
+
+
+def _run(db, patch=""):
+    db.close()
+    code = (
+        "import sqlite3\n"
+        "import laser_trim_analyzer.database.manager as _m, laser_trim_analyzer.database as _d\n"
+        f"_w = sqlite3.connect(r'{db.database_path}')\n"
+        "_w.execute(\"UPDATE analysis_results SET data_quality = 'suspect' WHERE serial = '77'\")\n"
+        "_w.commit(); _w.close()\n"
+        f"_db = _m.DatabaseManager(r'{db.database_path}'); _m._db_manager = _db; _d._db_manager = _db\n"
+        "import laser_trim_analyzer.core.yield_stats as ys\n"
+        "import laser_trim_analyzer.gui.qt.model_data as md\n"
+        "import laser_trim_analyzer.gui.qt.overview_data as od\n"
+        f"{patch}\n"
+        f"raw = sqlite3.connect('file:{db.database_path}?mode=ro', uri=True)\n"
+        "sweep.check_new_screens_on_database(_db, raw)\n")
+    r, results = _run_code(code)
+    assert r.returncode == 0 and results is not None, r.stdout[-3000:] + r.stderr[-3000:]
+    return results
+
+
+def _failed(results):
+    return [n for v, n, _d in results if v == "FAIL"]
+
+
+def test_the_checks_pass_on_screens_that_show_the_rules(tmp_path):
+    results = _run(_scratch(tmp_path))
+    assert not _failed(results), results
+    warned = [n for v, n, _d in results if v == "WARN"]
+    assert len(warned) == 1 and "no finding on this copy" in warned[0], results    # nothing else went unchecked
+    said = " ".join(d for _v, _n, d in results)
+    # 6607: 8 units (unit 2 cut twice), 5 pass in the end, 4 the first time; the suspect and the uncut are rows only
+    assert "figure says 8 units; distinct units of the list's rows marked yes 8; this file's SQL 8" in said, results
+    assert "list 11, SQL 11" in said, results
+    assert "figure says 2 units; distinct units of the list's rows marked yes 2; this file's SQL 2" in said, results   # 8508
+    # the plant: 12 units (8 + 8508's 2 + the 2 cups); 8 pass in the end (5 + 2 + 1), 7 the first time
+    assert "rule final 66.7% (first pass 58.3%) of 12; the list's models add up to 12" in said, results
+    # 3 plant checks x 2 windows, 4 checks x 3 models, the shape of every list
+    assert len([n for v, n, _d in results if v == "PASS"]) == 19, results
+
+
+def test_the_plant_check_fails_when_first_pass_is_shown_as_the_final_yield(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = od.OverviewData._trim\n"
+        "def _first_pass(self):\n"
+        "    _real(self)\n"
+        "    self.tiles['trim']['big'] = '58.3'\n"
+        "od.OverviewData._trim = _first_pass\n"))
+    assert len([n for n in _failed(results) if "trim figure is final yield per unit" in n]) == 2, results
+
+
+def test_the_plant_check_fails_when_the_model_list_leaves_a_model_out(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = ys.worst_models_by_yield\n"
+        "ys.worst_models_by_yield = lambda db, cutoff, min_units=1, limit=10: _real(db, cutoff, min_units=5, limit=limit)\n"))
+    failed = _failed(results)
+    assert any("its model list adds up to its units" in n for n in failed), results
+    assert any("the list's models add up to 8" in d for _v, _n, d in results), results      # 6607 alone
+
+
+def test_the_plant_check_fails_when_a_failed_unit_is_missing_from_the_final_test_figure(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = ys.ft_units_by_model\n"
+        "def _none_failed(db, cutoff, until=None):\n"
+        "    return {m: dict(v, failed=0) for m, v in _real(db, cutoff, until).items()}\n"
+        "ys.ft_units_by_model = _none_failed\n"))
+    assert any("its failed units (whole record)" in n for n in _failed(results)), results
+
+
+def test_the_units_check_fails_when_the_list_and_the_yield_key_a_unit_apart_from_the_rule(tmp_path):
+    results = _run(_scratch(tmp_path), patch="ys.trim_unit_key = lambda stored, uid: (ys.model_of(stored), uid, None)\n")
+    failed = [n for n in _failed(results) if "8508's trim figure" in n]
+    assert failed, results
+    assert any("figure says 8 units; distinct units of the list's rows marked yes 8; this file's SQL 2" in d
+               for _v, _n, d in results), results
+
+
+def test_the_units_check_fails_when_the_list_counts_a_suspect_file(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = md.ModelData._load_units\n"
+        "def _counts_suspect(self):\n"
+        "    _real(self)\n"
+        "    s = self.sheets['units']\n"
+        "    for r in s.rows:\n"
+        "        if r[s.counts_col] == 'no: suspect reading':\n"
+        "            r[s.counts_col] = 'yes'\n"
+        "md.ModelData._load_units = _counts_suspect\n"))
+    assert any("6607's trim figure" in n for n in _failed(results)), results
+    assert any("rows marked yes 9; this file's SQL 8" in d for _v, _n, d in results), results
+
+
+def test_the_months_check_fails_when_a_month_of_units_is_lost(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = ys.compute_unit_yield_monthly\n"
+        "def _a_month_short(db, model):\n"
+        "    out = _real(db, model)\n"
+        "    out.pop(sorted(out)[0], None)\n"
+        "    return out\n"
+        "ys.compute_unit_yield_monthly = _a_month_short\n"))
+    assert any("6607's month-by-month units add up" in n for n in _failed(results)), results
+
+
+def test_a_part_of_a_page_that_fails_to_load_is_a_fail_never_a_pass(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "def _boom(self):\n"
+        "    raise RuntimeError('invented failure')\n"
+        "md.ModelData._load_final_tests = _boom\n"))
+    failed = _failed(results)
+    assert any("6607's page loaded every part" in n for n in failed), results
+    assert any("invented failure" in d or "RuntimeError" in d for _v, _n, d in results), results
+
+
+def test_a_row_of_the_wrong_width_is_caught(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = md.ModelData._load_units\n"
+        "def _ragged(self):\n"
+        "    _real(self)\n"
+        "    self.sheets['units'].rows[0].append('extra')\n"
+        "md.ModelData._load_units = _ragged\n"))
+    assert any("one cell per column heading" in n for n in _failed(results)), results

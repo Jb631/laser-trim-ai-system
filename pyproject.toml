@@ -70,6 +70,12 @@ dev = [
     "notebook>=7.0.0",
 ]
 
+# The new screens (python -m src --qt). The V6 screens run without it; requirements-pinned.txt
+# carries the exact version the work machine installs.
+qt = [
+    "PySide6-Essentials>=6.12,<6.13",
+]
+
 ml-advanced = [
     "tensorflow>=2.13.0",
     "torch>=2.0.0",
