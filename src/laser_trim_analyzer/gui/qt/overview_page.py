@@ -1,7 +1,9 @@
 """The plant's page -- where the loss is -- and the page of every finding.
 
-Both are a few headline figures over ONE list, and a row of either opens its model. The figures
-are `OverviewData`'s (gui/qt/overview_data.py): units at both stations by the one unit rule.
+Both are a few headline figures over a list, and a row that names a model opens it. The figures
+are `OverviewData`'s (gui/qt/overview_data.py): units at both stations by the one unit rule. The
+plant's list can be had three ways: model by model, station by station along the line (the
+quality logs beside trim and final test), and month by month on each laser.
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ from PySide6.QtCore import QRectF, Qt
 from laser_trim_analyzer.gui.qt import theme
 from laser_trim_analyzer.gui.qt.grid import Grid, make_table, show_grid
 from laser_trim_analyzer.gui.qt.model_data import Sheet
-from laser_trim_analyzer.gui.qt.overview_data import PERIODS, OverviewData
+from laser_trim_analyzer.gui.qt.overview_data import PERIODS, VIEWS, OverviewData
 from laser_trim_analyzer.gui.qt.theme import DIM, FAINT, TEXT, WARN, T, card
 
 M = 28
@@ -68,16 +70,22 @@ class ListPage(theme.Painted):
     def _open_row(self, index) -> None:
         row = self.grid.view[index.row()]
         rec = self.grid.record(index.row())
-        model = (rec or {}).get("model") or row[self.grid.sheet.col("Model")]
-        if model:
+        has_model = any(c.title == "Model" for c in self.grid.sheet.cols)
+        model = (rec or {}).get("model") or (row[self.grid.sheet.col("Model")] if has_model else None)
+        if model:                                     # a station or a month is not a model: nothing opens
             self.host.open_model(model)
 
-    def list_head(self, p, W, H, title: str, hint: str) -> None:
+    def list_head(self, p, W, H, title: str, hint: str, views=None, view: int = 0) -> None:
+        """The list's heading: its title -- or, with `views`, a switch between the lists -- the
+        row count, Copy rows, and a line under the list saying how it is counted."""
         top = self.list_top
         r = QRectF(M, top, W - 2 * M, H - top - 44)
         card(p, QRectF(r.left(), r.top() + 56, r.width(), r.height() - 56))
         x = r.left() + 2
-        x += T(p, QRectF(x, r.top() + 8, 560, 36), title, 24, TEXT, medium=True, elide=False) + 14
+        if views:
+            x = theme.segments(p, views, view, self.hits, "view", left=x, y=r.top() + 6, strong=False).right() + 14
+        else:
+            x += T(p, QRectF(x, r.top() + 8, 560, 36), title, 24, TEXT, medium=True, elide=False) + 14
         T(p, QRectF(x, r.top() + 16, 300, 24), f"{len(self.grid.view):,} rows" if self.grid else "", 13, DIM, elide=False)
         if self.grid is not None:
             theme.button(p, QRectF(r.right() - 120, r.top() + 10, 120, 36), "Copy rows", self.hits, "copy")
@@ -98,11 +106,12 @@ class OverviewPage(ListPage):
         super().__init__(host, parent)
         self.data: Optional[OverviewData] = None
         self.period = 1                                  # 90 days
+        self.view = 0                                    # model by model
         self.message = "Working out the plant's numbers…"
 
     def set_data(self, data: OverviewData) -> None:
         self.data, self.message = data, ""
-        self.set_sheet(data.sheet)
+        self.set_sheet(data.views[VIEWS[self.view][0]])
 
     def set_message(self, text: str) -> None:
         self.message = text
@@ -129,9 +138,8 @@ class OverviewPage(ListPage):
                 T(p, QRectF(x + bw + 3, y + 37, 20, 24), tile["unit"], 18, DIM, medium=True, elide=False)
             T(p, QRectF(x + bw + (24 if tile["unit"] else 9), y + 39, 160, 22), tile["word"], 13, DIM)
             T(p, QRectF(x, y + 74, w - 40, 50), tile["small"], 11.5, DIM, wrap=True, align=(Qt.AlignLeft, Qt.AlignTop))
-        hint = ("Units, not files: a unit is a model, a shop number and a day at the laser; at final test it passes "
-                "only when every test it needs passes · double-click a model to open its page")
-        self.list_head(p, W, H, "Model by model", hint)
+        hint = HINTS[VIEWS[self.view][0]]
+        self.list_head(p, W, H, VIEWS[self.view][1], hint, views=[t for _k, t in VIEWS], view=self.view)
         if d is not None and d.failed:
             T(p, QRectF(M, H - 30, W - 2 * M, 18), "Could not be worked out, so it is missing here, not zero: "
               + "; ".join(f"{k} ({v})" for k, v in d.failed.items()), 12, WARN, medium=True)
@@ -140,8 +148,25 @@ class OverviewPage(ListPage):
         if kind == "period" and arg != self.period:
             self.period = arg
             self.host.load_overview(PERIODS[arg][1])
+        elif kind == "view" and arg != self.view:
+            self.view = arg
+            if self.data is not None:
+                self.search.clear()
+                self.set_sheet(self.data.views[VIEWS[arg][0]])
+            self.update()
         else:
             super().clicked(kind, arg)
+
+
+HINTS = {
+    "models": ("Units, not files: a unit is a model, a shop number and a day at the laser; at final test it passes "
+               "only when every test it needs passes · the “Lost at …” columns are your quality logs · "
+               "double-click a model to open its page"),
+    "line": ("Laser trim and final test are the app's own unit counts; the other stations are your quality logs "
+             "(Settings ▸ Files to read) · a return is counted only when it came back for a problem with the unit"),
+    "months": ("A unit is counted in the month of its first cut, on the laser that cut it first; final test by the "
+               "month of a unit's first test · at least the last 12 months, whatever the period"),
+}
 
 
 class FindingsPage(ListPage):

@@ -1288,8 +1288,19 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         first; a job counts first and says what came of the answer (`tests/test_qt_settings.py`).
       - [x] Process new files reads the changed logs after the folders; a log alone is something to
         run. A log that cannot be read is named in the summary and on its Settings row, in red.
-      - [ ] Overview: the line station by station (the logs beside trim and final test), yield
-        by laser month by month on the unit rule; a model's page: its inspections, MRB, returns.
+      - [x] Overview: the list below the four figures switches three ways. Model by model gains
+        each model's losses at element plate, element machined, sub-assembly, final inspection and
+        its returns (after the dollars: all in view on a 1920 screen, a short scroll on a laptop).
+        Station by station is the line in James's order -- units checked, lost, lost %, the models
+        losing the most, and where each number comes from (the app's unit rule for trim and final
+        test, the logs for the rest; what the returns leave out is said). Month by month is trim
+        yield on each laser and all together, and final test, on the unit rule, at least the last
+        12 months, a part-month labelled as one (`core/yield_stats.unit_yield_by_month`: a unit is
+        its first laser's). On the 11 Dec copy, 12 months: element plate 7,612 lost of 14,070
+        (54.1%), laser trim 1,649 of 8,418, final test 772 of 6,985 -- the same as the tiles.
+      - [x] A model's page has "Inspections & returns": every log row counted under it, newest
+        first, following the period; the model export carries the same list as a sheet
+        (`core/quality_logs.model_table`, one body). A cell cut short shows in full on hover.
       - [ ] One launcher: `run_new.bat` / `launch_new.command`; the V5 screens and the classic
         launchers retired. The V6 CODE stays only because the coworker's .exe is built from it.
 

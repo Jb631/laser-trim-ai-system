@@ -1,30 +1,44 @@
-"""The plant's page as DATA: where the loss is, station by station and model by model. No Qt.
+"""The plant's page as DATA: where the loss is, station by station, model by model and month by
+month. No Qt.
 
 Nothing here is a rule of its own. Units and yields at both stations are core/yield_stats (the one
 unit rule: a lettered track or cup is counted under its model, a unit passes final test only when
 every test it needs passes). The dollars are core/cost_priorities.lost_at_final_test: each failed
 UNIT once (James, 2026-12-17), over the page's own period -- so a row's dollars are its own
 "Units failed at final test" x the model's price x the cost ratio, and can be checked by hand.
+
+The stations the test files do not see -- element plate, element machined, sub-assembly, final
+inspection, returns -- are the quality logs James keeps (core/quality_logs, read in on Process new
+files): what the inspection reports say was checked and rejected, and the returns that came back
+for a problem with the unit. They sit in his station order beside the app's own trim and final test.
 """
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import text
 
+from laser_trim_analyzer.core import quality_logs as QL
 from laser_trim_analyzer.core import yield_stats as ys
 from laser_trim_analyzer.core.activity import trusted_until
 from laser_trim_analyzer.core.cost_priorities import charge
 from laser_trim_analyzer.core.model_names import HAND_TRIM_MODELS
-from laser_trim_analyzer.gui.qt.model_data import (Col, Sheet, _n, finding_worth, newest_trim_day,
-                                                       period_cutoff)
+from laser_trim_analyzer.core.models import LASER_ORDER, laser_label
+from laser_trim_analyzer.gui.qt.model_data import (Col, Sheet, _n, all_models, finding_worth,
+                                                       newest_trim_day, period_cutoff)
 
 logger = logging.getLogger(__name__)
 
 PERIODS = (("30 days", 30), ("90 days", 90), ("12 months", 365), ("All", None))
 MONEY_COLUMN = "Lost at final test ($, each failed unit once)"
+VIEWS = (("models", "Model by model"), ("line", "Station by station"), ("months", "Month by month"))
+# The model list's columns from the quality logs: (station, column title).
+LOG_COLUMNS = (("plate", "Lost at element plate"), ("machined", "Lost at element machined"),
+               ("subassembly", "Lost at sub-assembly"), ("final_inspection", "Lost at final inspection"),
+               ("returns", "Returned for a problem with the unit"))
+MONTHS_AT_LEAST = 365          # the month-by-month list covers the period, and never less than a year
 
 
 def _none(big="—", small="") -> dict:
@@ -46,15 +60,25 @@ class OverviewData:
         self.money_by_model: Dict[str, Optional[float]] = {}
         self.lost: Optional[dict] = None         # cost_priorities.charge's answer, for the sweep
         self._ft_by_model: Optional[dict] = None
-        self.sheet = Sheet("models", "Model by model", [], [])
+        self._trim_u: Optional[dict] = None
+        self._ft_u: Optional[dict] = None
+        self._ranked: Optional[list] = None
+        self._logs: Optional[dict] = None
+        self.views: Dict[str, Sheet] = {key: Sheet(key, title, [], []) for key, title in VIEWS}
         for name, step in (("laser trim", self._trim), ("final test", self._ft), ("smoothness", self._sm),
                            ("dollars at final test", lambda: self._money(prices, cost_ratio)),
-                           ("model by model", self._models)):
+                           ("model by model", self._models), ("station by station", self._line),
+                           ("month by month", self._months)):
             try:
                 step()
             except Exception as exc:                 # named, never rendered as "no data"
                 logger.exception("overview: %s failed", name)
                 self.failed[name] = f"{type(exc).__name__}: {exc}"
+
+    @property
+    def sheet(self) -> Sheet:
+        """The list the page opens on: model by model."""
+        return self.views["models"]
 
     @property
     def span(self) -> str:
@@ -66,7 +90,7 @@ class OverviewData:
 
     # ---- the stations ----------------------------------------------------------------------
     def _trim(self) -> None:
-        u = ys.compute_unit_yield(self.db, self.cutoff)
+        u = self._trim_u = ys.compute_unit_yield(self.db, self.cutoff)
         if not u["gradeable_units"]:
             self.tiles["trim"] = _none(small="no trimmed units in this period")
             return
@@ -85,7 +109,7 @@ class OverviewData:
                                   u["final_yield"] * u["gradeable_units"] / 100.0)}
 
     def _ft(self) -> None:
-        f = ys.compute_ft_unit_yield(self.db, self.cutoff)
+        f = self._ft_u = ys.compute_ft_unit_yield(self.db, self.cutoff)
         if not f["gradeable_units"]:
             self.tiles["ft"] = _none(small="no final-tested units in this period")
             return
@@ -137,20 +161,43 @@ class OverviewData:
             small += f" · {more:,} more on {_n(lost['unpriced'], 'model')} with no price"
         self.tiles["money"] = {"big": f"${lost['total']:,.0f}", "unit": "", "word": "lost", "small": small}
 
+    def _ranked_trim(self) -> list:
+        """The period's trimmed units, model by model (one read, for the model list and the line)."""
+        if self._ranked is None:
+            self._ranked, _total = ys.worst_models_by_yield(self.db, self.cutoff, min_units=1, limit=1_000_000)
+        return self._ranked
+
+    def _log_losses(self) -> dict:
+        """{station: {model: [lost, checked]}} from the quality logs, over the period."""
+        if self._logs is None:
+            self._logs = self.db.quality_losses(self.cutoff, None)
+        return self._logs
+
     # ---- model by model ----------------------------------------------------------------------
     def _models(self) -> None:
-        ranked, _total = ys.worst_models_by_yield(self.db, self.cutoff, min_units=1, limit=1_000_000)
+        ranked = self._ranked_trim()
         trim = {r["model"]: r for r in ranked}
         ft = self._ft_units()
         cols = [Col("Model"), Col("Units trimmed", "int"), Col("Trim first-pass yield %", "pct"),
                 Col("Trim final yield %", "pct"), Col("Units final-tested", "int"),
                 Col("Final test first-pass yield %", "pct"), Col("Final test final yield %", "pct"),
                 Col("Units failed at final test", "int"),
-                Col(MONEY_COLUMN, "num", 0),
+                Col(MONEY_COLUMN, "num", 0)] + [Col(title, "int") for _st, title in LOG_COLUMNS] + [
                 Col("Stored under"), Col("Note")]
+        try:
+            logs = self._log_losses()
+        except Exception as exc:                     # the trim and test figures still stand; named
+            logger.exception("overview: the quality logs could not be read")
+            self.failed["quality logs"] = f"{type(exc).__name__}: {exc}"
+            logs = {}
+        # A model in a log is listed only when the app has a trim file or a test of it: the logs
+        # also carry housings, shafts and other part numbers that are not models here.
+        known = {m for m, _n_files in all_models(self.db)}
+        in_logs = {m for st, _t in LOG_COLUMNS for m in logs.get(st, {}) if m in known}
         rows: List[list] = []
-        for model in sorted(set(trim) | set(ft)):
+        for model in sorted(set(trim) | set(ft) | in_logs):
             t, f = trim.get(model), ft.get(model)
+            lost = [(logs.get(st, {}).get(model) or [None])[0] for st, _t in LOG_COLUMNS]
             names = (t or {}).get("names") or []
             rows.append([
                 model, t["units"] if t else None, t["first_pass_yield"] if t else None,
@@ -158,11 +205,114 @@ class OverviewData:
                 f["units"] if f else None,
                 (100.0 * f["first_ok"] / f["units"]) if f and f["units"] else None,
                 (100.0 * f["final_ok"] / f["units"]) if f and f["units"] else None,
-                f["failed"] if f else None, self.money_by_model.get(model),
+                f["failed"] if f else None, self.money_by_model.get(model), *lost,
                 ", ".join(names) if len(names) > 1 else "",
                 "hand-trimmed after the laser" if model in HAND_TRIM_MODELS else ""])
         rows.sort(key=lambda r: (-(r[7] or 0), -(r[1] or 0), r[0]))      # most units lost at final test first
-        self.sheet = Sheet("models", "Model by model", cols, rows)
+        self.views["models"] = Sheet("models", "Model by model", cols, rows)
+
+    # ---- station by station --------------------------------------------------------------------
+    def _line(self) -> None:
+        """The line in James's order (2026-12-15): element plate, element machined, laser trim,
+        sub-assembly, final test, final inspection, returns -- then the inspections that are not a
+        station on it (receiving, material, in-process, unclassified)."""
+        logs = self._log_losses()
+        trim = {r["model"]: r["units"] - round((r["final_yield"] or 0) * r["units"] / 100.0)
+                for r in self._ranked_trim() if r.get("final_yield") is not None}
+        ft = {m: v["failed"] for m, v in self._ft_units().items()}
+        cols = [Col("Station"), Col("Units checked", "int"), Col("Units lost", "int"), Col("Lost %", "pct"),
+                Col("Models losing the most"), Col("Counted from")]
+        rows: List[list] = []
+
+        def top(by_model: dict) -> str:
+            worst = sorted(((n, m) for m, n in by_model.items() if m is not None and n), key=lambda x: (-x[0], x[1]))
+            return ", ".join(f"{m} ({n:,})" for n, m in worst[:3])
+
+        def from_logs(station: str, title: str, source: str) -> list:
+            d = logs.get(station, {})
+            checked = sum(v[1] for v in d.values())
+            lost = sum(v[0] for v in d.values())
+            said = [source]
+            no_model = (d.get(None) or [0])[0]
+            if no_model:
+                said.append(f"{no_model:,} lost on rows that name no model")
+            if not d:
+                said.append("nothing in this period" if self._logs_read() else "the log is not read in yet (Settings ▸ Files to read)")
+            return [title, checked or None, lost if d else None,
+                    (100.0 * lost / checked) if checked else None, top({m: v[0] for m, v in d.items()}),
+                    " · ".join(said)]
+
+        inspection = "inspection reports"
+        u, f = self._trim_u or {}, self._ft_u or {}
+        for station, title in QL.STATIONS:
+            if station == "trim":
+                n = u.get("gradeable_units") or 0
+                lost = n - round((u.get("final_yield") or 0) * n / 100.0) if n else None
+                rows.append([title, n or None, lost, (100.0 * lost / n) if n else None, top(trim),
+                             "trim files, by the app's unit rule (a unit's last cut stands)"])
+            elif station == "final_test":
+                n = f.get("gradeable_units") or 0
+                rows.append([title, n or None, f.get("failed_units") if n else None,
+                             (100.0 * f["failed_units"] / n) if n else None, top(ft),
+                             "final-test files, by the app's unit rule (a unit's last test of each kind stands)"])
+            elif station == "returns":
+                row = from_logs("returns", title, "RMA list: units returned for a problem with the unit")
+                row[1] = row[3] = None                   # a return is not checked: there is no rate
+                not_counted = {k: v for k, v in self.db.quality_return_reasons(self.cutoff, None).items()
+                               if k is not None and v}
+                if not_counted:
+                    row[5] += " · not counted: " + ", ".join(
+                        f"{v:,} {k}" for k, v in sorted(not_counted.items(), key=lambda kv: (-kv[1], kv[0])))
+                rows.append(row)
+            else:
+                rows.append(from_logs(station, title, inspection))
+        rows.append(from_logs(QL.OTHER_INSPECTION, "Other inspections",
+                              f"{inspection}: receiving, material, in-process and unclassified — not a station on the line"))
+        self.views["line"] = Sheet("line", "Station by station", cols, rows)
+
+    def _logs_read(self) -> bool:
+        return bool(self.db.quality_log_files())
+
+    # ---- month by month -----------------------------------------------------------------------
+    def _months(self) -> None:
+        cut = self.cutoff
+        if cut is not None and self.newest is not None:
+            cut = min(cut, self.newest - timedelta(days=MONTHS_AT_LEAST))
+        trim = ys.unit_yield_by_month(self.db, cut)
+        ft = ys.ft_unit_yield_by_month(self.db, cut)
+        lasers = [k for k in LASER_ORDER if any(k in m for m in trim.values())]
+        lasers += sorted({k for m in trim.values() for k in m} - set(lasers) - {"all"})
+        cols = [Col("Month"), Col("Units trimmed, all lasers", "int"), Col("Trim first-pass yield %, all lasers", "pct"),
+                Col("Trim final yield %, all lasers", "pct")]
+        for k in lasers:
+            cols += [Col(f"{laser_label(k)} units", "int"), Col(f"{laser_label(k)} final yield %", "pct")]
+        cols += [Col("Units final-tested", "int"), Col("Final test final yield %", "pct")]
+
+        def pct(b, key):
+            return (100.0 * b[key] / b["units"]) if b and b["units"] else None
+        def name(month: str) -> str:
+            """'May 2026', and '(to 13 May)' / '(from 11 Dec)' on a month the list has only part of."""
+            first = datetime.strptime(month, "%Y-%m")
+            said = first.strftime("%b %Y")
+            end = self.newest
+            if end is not None and (end.year, end.month) == (first.year, first.month):
+                nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+                if end.date() < (nxt - timedelta(days=1)).date():
+                    said += f" (to {end.day} {end:%b})"
+            if cut is not None and (cut.year, cut.month) == (first.year, first.month) and cut.day > 1:
+                said += f" (from {cut.day} {cut:%b})"
+            return said
+        rows: List[list] = []
+        for month in sorted(set(trim) | set(ft), reverse=True):
+            t, a, f = trim.get(month, {}), trim.get(month, {}).get("all"), ft.get(month)
+            row = [name(month), a["units"] if a else None,
+                   pct(a, "first_ok"), pct(a, "final_ok")]
+            for k in lasers:
+                b = t.get(k)
+                row += [b["units"] if b else None, pct(b, "final_ok")]
+            row += [f["units"] if f else None, pct(f, "final_ok")]
+            rows.append(row)
+        self.views["months"] = Sheet("months", "Month by month", cols, rows)
 
 
 def findings_sheet(db) -> Sheet:

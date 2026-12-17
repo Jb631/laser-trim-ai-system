@@ -1,0 +1,165 @@
+"""The Overview's two new lists (K7, 2026-12-17), as data -- no Qt:
+
+* Station by station: the line in James's order (element plate, element machined, laser trim,
+  sub-assembly, final test, final inspection, returns), each with what was checked and lost in the
+  period. Laser trim and final test are the app's own unit rule; the rest are the quality logs.
+* Month by month: units trimmed and yield on each laser (laser 1 = LTS = System B, laser 2 = DLTS
+  = System A, laser 3 = LTS3 = System C), all lasers together, and final test -- one unit rule.
+
+Everything here is invented: made-up models, shop numbers and log rows.
+"""
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from test_ft_unit_yield import _ft
+from test_model_parts import _trim
+from test_quality_logs import inspection_file, returns_file
+
+D = datetime
+NOW = D(2026, 6, 1)
+
+
+@pytest.fixture
+def db(tmp_path):
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    d = DatabaseManager(tmp_path / "line.db")
+    yield d
+    d.close()
+
+
+def _seed(db):
+    # April: laser 2 (System A) cuts four units of 6607; unit 2 fails, then passes its re-trim.
+    for n, st in ((1, "PASS"), (2, "FAIL"), (3, "PASS"), (4, "FAIL")):
+        _trim(db, "6607", n, st, day=D(2026, 4, 10), system="A")
+    _trim(db, "6607", 2, "PASS", at="10-00 AM", day=D(2026, 4, 10), system="A")
+    # May: laser 1 (System B) cuts two units of 7953 (cup A); one fails.
+    _trim(db, "7953-A", 1, "PASS", day=D(2026, 5, 12), system="B")
+    _trim(db, "7953-A", 2, "FAIL", day=D(2026, 5, 12), system="B")
+    # ...and a 6607 unit started on laser 1 and re-cut on laser 2 is laser 1's: where it STARTED.
+    _trim(db, "6607", 9, "FAIL", day=D(2026, 5, 13), system="B")
+    _trim(db, "6607", 9, "PASS", at="11-00 AM", day=D(2026, 5, 13), system="A")
+    # Final test in May: three units of 6607, one fails and stays failed.
+    for n, st in ((1, "PASS"), (3, "PASS"), (4, "FAIL")):
+        _ft(db, "6607", str(n), st, when=D(2026, 5, 20, 9))
+
+
+def test_trim_yield_month_by_month_on_each_laser_counts_a_unit_where_it_started(db):
+    from laser_trim_analyzer.core import yield_stats as ys
+    _seed(db)
+    m = ys.unit_yield_by_month(db, None)
+    assert sorted(m) == ["2026-04", "2026-05"]
+    apr, may = m["2026-04"], m["2026-05"]
+    assert apr["all"] == {"units": 4, "first_ok": 2, "final_ok": 3}
+    assert apr["A"] == apr["all"] and "B" not in apr
+    assert may["B"] == {"units": 3, "first_ok": 1, "final_ok": 2}      # 7953 x2, and 6607 unit 9
+    assert "A" not in may
+    assert ys.unit_yield_by_month(db, D(2026, 5, 1)).keys() == {"2026-05"}
+
+
+def test_final_test_yield_month_by_month_is_the_unit_rule(db):
+    from laser_trim_analyzer.core import yield_stats as ys
+    _seed(db)
+    assert ys.ft_unit_yield_by_month(db, None) == {"2026-05": {"units": 3, "first_ok": 2, "final_ok": 2}}
+
+
+def test_the_month_by_month_list_names_every_figure(db):
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    d = OverviewData(db, days=None, now=NOW)
+    sheet = d.views["months"]
+    heads = [c.title for c in sheet.cols]
+    assert heads[:4] == ["Month", "Units trimmed, all lasers", "Trim first-pass yield %, all lasers",
+                         "Trim final yield %, all lasers"]
+    assert "Laser 1 (LTS) units" in heads and "Laser 2 (DLTS) final yield %" in heads
+    assert "Laser 3 (LTS3) units" not in heads                    # no laser 3 work on file
+    assert heads[-2:] == ["Units final-tested", "Final test final yield %"]
+    may = sheet.rows[0]                                            # newest month first
+    assert may[0] == "May 2026 (to 13 May)" and may[1] == 3       # a part-month says so
+    assert sheet.rows[-1][0] == "Apr 2026"                        # the whole record: April is whole
+    d90 = OverviewData(db, days=30, now=NOW)                      # at least a year back: 13 May 2025 on
+    assert d90.views["months"].rows[-1][0] == "Apr 2026"
+    assert may[heads.index("Laser 1 (LTS) final yield %")] == pytest.approx(200 / 3)
+    assert may[heads.index("Laser 2 (DLTS) units")] is None        # nothing, not zero
+    assert may[heads.index("Units final-tested")] == 3
+
+
+def test_station_by_station_puts_the_logs_and_the_app_in_james_order(db, tmp_path):
+    from laser_trim_analyzer.core import quality_logs as QL
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    D_ = D(2026, 5, 2)
+    QL.read_into(db, "inspection", inspection_file(tmp_path, rows=[
+        [1, D_, "Element Plate", "6607", "6607", None, 100, 30, "None", None, None, None],
+        [2, D_, "Element Plate", "7953-B", "7953-B", None, 50, 5, "None", None, None, None],
+        [3, D_, "Element Machined", "6607", "6607", None, 40, 4, "None", None, None, None],
+        [4, D_, "Sub-Assembly", None, None, None, 10, 1, "None", None, None, None],
+        [5, D_, "Final Inspection", "6607", "6607", None, 8, 2, "None", None, None, None],
+        [6, D_, "Receiving", "W-1", "W-1", None, 9, 9, "None", None, None, None],
+        [7, D(2025, 1, 2), "Element Plate", "6607", "6607", None, 500, 500, "None", None, None, None]]))
+    QL.read_into(db, "returns", returns_file(tmp_path))          # dated April 2026; one counts (9001)
+    d = OverviewData(db, days=None, now=NOW)
+    line = d.views["line"]
+    heads = [c.title for c in line.cols]
+    assert heads == ["Station", "Units checked", "Units lost", "Lost %", "Models losing the most", "Counted from"]
+    rows = {r[0]: r for r in line.rows}
+    assert [r[0] for r in line.rows] == ["Element plate", "Element machined", "Laser trim", "Sub-assembly",
+                                         "Final test", "Final inspection", "Returns", "Other inspections"]
+    assert rows["Element plate"][1:4] == [650, 535, pytest.approx(100 * 535 / 650)]   # all time: 2025 too
+    assert rows["Element plate"][4] == "6607 (530), 7953 (5)"
+    assert rows["Laser trim"][1:3] == [7, 2]                       # 7 units, 2 still failed after re-trims
+    assert rows["Final test"][1:3] == [3, 1]
+    assert rows["Sub-assembly"][4] == "" and "1 lost on rows that name no model" in rows["Sub-assembly"][5]
+    assert rows["Returns"][1] is None and rows["Returns"][2] == 4
+    assert "never received" in rows["Returns"][5]                  # what is not counted is said
+    assert "inspection reports" in rows["Element plate"][5] and "unit rule" in rows["Laser trim"][5]
+    d90 = OverviewData(db, days=90, now=NOW)
+    assert {r[0]: r for r in d90.views["line"].rows}["Element plate"][1:3] == [150, 35]
+
+
+def test_model_by_model_carries_each_models_losses_along_the_line(db, tmp_path):
+    from laser_trim_analyzer.core import quality_logs as QL
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    QL.read_into(db, "inspection", inspection_file(tmp_path, rows=[
+        [1, D(2026, 5, 2), "Element Plate", "6607", "6607", None, 100, 30, "None", None, None, None],
+        [2, D(2026, 5, 2), "Element Plate", "4444", "4444", None, 10, 1, "None", None, None, None]]))
+    d = OverviewData(db, days=None, now=NOW)
+    sheet = d.views["models"]
+    heads = [c.title for c in sheet.cols]
+    for h in ("Lost at element plate", "Lost at element machined", "Lost at sub-assembly",
+              "Lost at final inspection", "Returned for a problem with the unit"):
+        assert h in heads
+    rows = {r[0]: r for r in sheet.rows}
+    assert rows["6607"][heads.index("Lost at element plate")] == 30
+    assert rows["7953"][heads.index("Lost at element plate")] is None
+    assert "4444" not in rows                     # a number the app has no trim or test file of is not a model here
+    assert d.sheet is sheet                       # the list the page opens on
+
+
+def test_a_models_page_lists_its_inspections_mrb_and_returns(db, tmp_path):
+    from laser_trim_analyzer.core import quality_logs as QL
+    from laser_trim_analyzer.gui.qt.model_data import ModelData
+    from test_quality_logs import mrb_file
+    _seed(db)
+    QL.read_into(db, "inspection", inspection_file(tmp_path, rows=[
+        [11, D(2026, 5, 2), "Element Plate", "6607 REV C", "6607", None, 100, 30, "Resistance Failure", None, None, None],
+        [12, D(2025, 1, 2), "Final Inspection", "6607-A", "6607-A", None, 9, 0, "None", None, None, None],
+        [13, D(2026, 5, 3), "Element Plate", "7953", "7953", None, 5, 1, "None", None, None, None]]))
+    QL.read_into(db, "mrb", mrb_file(tmp_path))                  # 9001-1 and 9002: not this model
+    page = ModelData(db, "6607", now=NOW)
+    sheet = page.sheets["logs"]
+    heads = [c.title for c in sheet.cols]
+    assert heads[:6] == ["Date", "Log", "Station", "Number", "Units checked", "Units lost"]
+    assert [r[heads.index("Number")] for r in sheet.rows] == ["11", "12"]          # newest first; 7953's is not here
+    first = sheet.rows[0]
+    assert first[1:3] == ["Inspection reports", "Element plate"] and first[4:6] == [100, 30]
+    assert first[heads.index("Defect, or element type")] == "Resistance Failure"
+    assert first[heads.index("As the log writes the model")] == "6607 REV C"
+    assert first[heads.index("Counted")] is True
+    assert len(sheet.in_period(D(2026, 1, 1))) == 1                                # it follows the period
+    assert "logs" not in page.failed

@@ -31,7 +31,8 @@ STATIONS = (("recv", "AS RECEIVED", "Units trimmed", "units trimmed a month", Fa
             ("sm", "OUTPUT SMOOTHNESS", "Smoothness tests", "tests a month", False))
 SHORT = {"As received": "Received", "After trim": "Trim", "Final test": "Final test", "Smoothness": "Smoothness"}
 VIEWS = (("Overview", None), ("Summary", "summary"), ("Units", "units"), ("Final test", "final_test"),
-         ("Smoothness", "smoothness"), ("By month", "months"), ("Findings", "findings"))
+         ("Smoothness", "smoothness"), ("By month", "months"), ("Inspections & returns", "logs"),
+         ("Findings", "findings"))
 HAS_CHART = ("units", "final_test")
 
 

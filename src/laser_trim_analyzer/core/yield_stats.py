@@ -191,7 +191,7 @@ def trim_unit_key(stored: str, unit_id: str) -> tuple:
     return mdl, unit_id, None
 
 
-def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] = None):
+def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] = None, laser: bool = False):
     """Trim files grouped into units, then sections, then attempts in the order they were made.
 
     Identity (the tested unit-id rule): unit_id = stored name + shop number + DAY. Within a unit,
@@ -209,6 +209,8 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
       by_unit  = {(model, unit key): {section: [(attempt_time, STATUS), ...]}}
       left_out = {"no_unit_id": n, "suspect": n, "future_dated": n} -- files inside the window.
       names    = {model: {stored names read for it}}
+    With `laser`, each attempt carries a third field: the laser's stored letter (core/models.laser_label
+    says it the shop's way) -- (attempt_time, STATUS, "A").
 
     `cutoff` only spares loading history that no window can use (the whole table is 100,000+ rows;
     a 90-day question needs a few thousand). A unit is one day's work, so every file of a unit that
@@ -224,7 +226,7 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
         _counted, family, _parts = _trim_names(db, model)
     with db.session() as s:
         q = s.query(DBAR.model, DBAR.unit_id, DBAR.serial, DBAR.file_date,
-                    DBAR.overall_status, DBAR.id, DBAR.filename, DBAR.data_quality)
+                    DBAR.overall_status, DBAR.id, DBAR.filename, DBAR.data_quality, DBAR.system)
         if family is not None:
             q = q.filter(DBAR.model.in_(family))
         if cutoff is not None:
@@ -235,7 +237,7 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
     left_out = {"no_unit_id": 0, "suspect": 0, "future_dated": 0}
     by_unit: dict = {}
     names: dict = {}
-    for stored, uid, serial, fdate, status, rid, fname, quality in rows:
+    for stored, uid, serial, fdate, status, rid, fname, quality, system in rows:
         when = _attempt_time(fname, fdate, rid)
         if fdate is not None and fdate > horizon:
             reason = "future_dated"
@@ -252,8 +254,10 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
         mdl, uid, track = trim_unit_key(stored, uid)
         section = track if track is not None else _section_of(fname, serial)
         names.setdefault(mdl, set()).add(stored)
-        by_unit.setdefault((mdl, uid), {}).setdefault(section, []).append(
-            (when, _status_name(status)))
+        attempt = (when, _status_name(status))
+        if laser:
+            attempt += (str(getattr(system, "value", system) or "Unknown"),)
+        by_unit.setdefault((mdl, uid), {}).setdefault(section, []).append(attempt)
     return by_unit, left_out, names
 
 
@@ -385,6 +389,51 @@ def compute_unit_yield_monthly(db, model: str) -> dict:
                  "attempts_per_section": (b["attempts"] / b["sections"]) if b["sections"] else None,
                  "rework_units": b["rework"]}
             for mo, b in out.items()}
+
+
+def _tally(slot: dict, o: dict) -> None:
+    slot["units"] += 1
+    slot["first_ok"] += o["first_ok"]
+    slot["final_ok"] += o["final_ok"]
+
+
+def unit_yield_by_month(db, cutoff: Optional[datetime]) -> dict:
+    """The fleet's trim units month by month, all lasers and each laser:
+    {"2026-05": {"all": {units, first_ok, final_ok}, "B": {...}, "A": {...}}}.
+
+    The same units, sections and files as compute_unit_yield. A unit belongs to the month of its
+    first attempt, and to the laser that made that attempt -- a unit started on laser 1 and re-cut
+    on laser 2 is laser 1's (the laser that cut it first is the one whose yield it tells)."""
+    by_unit, _left_out, _names = _unit_attempts(db, cutoff=cutoff, laser=True)
+    out: dict = {}
+    for sections in by_unit.values():
+        first = _first_seen(sections)
+        if cutoff is not None and first < cutoff:
+            continue
+        o = _unit_outcome(sections)
+        if o is None:
+            continue
+        started = min((a for grp in sections.values() for a in grp), key=lambda a: a[0])
+        month = out.setdefault(first.strftime("%Y-%m"), {})
+        for key in ("all", started[2]):
+            _tally(month.setdefault(key, {"units": 0, "first_ok": 0, "final_ok": 0}), o)
+    return out
+
+
+def ft_unit_yield_by_month(db, cutoff: Optional[datetime]) -> dict:
+    """The fleet's final-tested units month by month: {"2026-05": {units, first_ok, final_ok}} --
+    the unit rule of compute_ft_unit_yield, by the month of a unit's first test."""
+    units, _left_out = _ft_unit_tests(db, cutoff=cutoff)
+    out: dict = {}
+    for sections in units.values():
+        first = _first_seen(sections)
+        if cutoff is not None and first < cutoff:
+            continue
+        o = _unit_outcome(sections)
+        if o is None:
+            continue
+        _tally(out.setdefault(first.strftime("%Y-%m"), {"units": 0, "first_ok": 0, "final_ok": 0}), o)
+    return out
 
 
 def worst_models_by_yield(db, cutoff: Optional[datetime], min_units: int = 5, limit: int = 10):

@@ -89,3 +89,23 @@ def test_a_cup_is_exported_on_its_own_when_asked_for_by_name(tmp_path):
     history = _export(tmp_path, db, "7953-A")["Unit history"]
     assert len(history) == 1 and str(history["Filename"].iloc[0]).startswith("7953-A")
     assert "Stored name" not in history.columns     # one name: nothing to tell apart
+
+
+def test_the_export_carries_the_models_inspections_mrb_and_returns(tmp_path):
+    """K7 (2026-12-17): the same list as the Model page's "Inspections & returns" tab -- one body,
+    core/quality_logs.model_table -- so the workbook James reads has it too."""
+    from laser_trim_analyzer.core import quality_logs as QL
+    from laser_trim_analyzer.gui.qt.model_data import LOGS_TITLE, ModelData
+    from test_quality_logs import inspection_file
+    db = _db(tmp_path)
+    _trim(db, "6607", 1, "PASS", day=DAY)
+    QL.read_into(db, "inspection", inspection_file(tmp_path, rows=[
+        [21, datetime(2026, 5, 2), "Element Plate", "6607", "6607", None, 50, 5, "None", None, None, None],
+        [22, datetime(2026, 5, 3), "Element Plate", "4444", "4444", None, 9, 1, "None", None, None, None]]))
+    sheets = _export(tmp_path, db, "6607")
+    df = sheets[LOGS_TITLE]
+    page = ModelData(db, "6607", now=DAY + timedelta(days=1)).sheets["logs"]
+    assert list(df.columns) == [c.title for c in page.cols]
+    assert df["Number"].astype(str).tolist() == ["21"] and df["Units lost"].tolist() == [5]
+    empty = _export(tmp_path, _db(tmp_path / "e"), "6607")[LOGS_TITLE]       # none on file: the headings stay
+    assert list(empty.columns) == [c.title for c in page.cols] and empty.empty

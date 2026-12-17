@@ -46,8 +46,11 @@ TITLES = {"inspection": "Inspection reports", "returns": "Returns (RMA list)",
 # the others from the inspection reports and the RMA list.
 STATIONS = (("plate", "Element plate"), ("machined", "Element machined"), ("trim", "Laser trim"),
             ("subassembly", "Sub-assembly"), ("final_test", "Final test"),
-            ("final_inspection", "Final inspection"), ("returns", "Returned"))
+            ("final_inspection", "Final inspection"), ("returns", "Returns"))
 STATION_TITLE = dict(STATIONS)
+# Where a row of any log sits, in words: the stations, and the two logs that are details of one.
+ROW_PLACE = {**STATION_TITLE, "turnback": "Element inspection (turnback)", "mrb": "Material review (MRB)",
+             "other_inspection": "Other inspection"}
 _INSPECTION_STATION = {"element plate": "plate", "element machined": "machined",
                        "sub-assembly": "subassembly", "sub assembly": "subassembly",
                        "final inspection": "final_inspection"}
@@ -290,6 +293,7 @@ def _inspection_rows(sheet: str, cols: Dict[str, int], body: List[Sequence[Any]]
         category = _cell_text(_get(row, cols, "category"))
         station = _INSPECTION_STATION.get((category or "").lower(), OTHER_INSPECTION)
         raw, model = _model(_get(row, cols, "model"), _get(row, cols, "parent"), _get(row, cols, "model_number"))
+        raw = _cell_text(_get(row, cols, "model_number")) or raw       # as the inspector wrote it
         checked, lost = _count(_get(row, cols, "inspected")), _count(_get(row, cols, "rejected"))
         day = _day(_get(row, cols, "date"))
         defect = _cell_text(_get(row, cols, "defect"))
@@ -510,3 +514,22 @@ def state_line(log: str, path: str, rec: Optional[dict], now: Optional[Tuple[int
         said.append(f"Could not be read {_stamp(rec['error_at'])}: {rec['error']}."
                     + (" What was read before stays." if rec["read_at"] else ""))
     return " ".join(said) or "Not read yet."
+
+
+# ---- one model's rows, for its page and its export ---------------------------------------------------
+MODEL_TABLE_TITLE = "Inspections, MRB and returns"
+MODEL_TABLE = (("Date", "date"), ("Log", "text"), ("Station", "text"), ("Number", "text"),
+               ("Units checked", "int"), ("Units lost", "int"), ("Defect, or element type", "text"),
+               ("Cause", "text"), ("Disposition", "text"), ("Status", "text"), ("Counted", "flag"),
+               ("Why it is not counted", "text"), ("As the log writes the model", "text"))
+
+
+def model_table(db, model: str) -> Tuple[List[str], List[list]]:
+    """(headings, rows): every log row counted under `model` (a track or cup letter is folded to
+    its model -- the logs do not name tracks), newest first. One body for the Model page's
+    "Inspections & returns" list and the model export's sheet of the same name."""
+    rows = [[r["day"], TITLES.get(r["log"], r["log"]), ROW_PLACE.get(r["station"], r["station"]), r["ref"],
+             r["checked"], r["lost"], r["category"], r["cause"], r["disposition"], r["status"],
+             bool(r["counted"]), r["why_not"] or "", r["model_raw"]]
+            for r in db.quality_rows_for_model(model_of(model))]
+    return [t for t, _kind in MODEL_TABLE], rows

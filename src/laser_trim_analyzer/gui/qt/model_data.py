@@ -239,6 +239,9 @@ def all_models(db) -> List[Tuple[str, int]]:
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
+LOGS_TITLE = "Inspections, MRB and returns"      # core/quality_logs.MODEL_TABLE_TITLE
+
+
 class ModelData:
     """Everything one model's page shows. `part` = one stored name (a track or a cup) to show
     alone; None = the whole model."""
@@ -264,7 +267,8 @@ class ModelData:
         self.findings_note = ""
         for name, step in (("unit history", self._load_units), ("final tests", self._load_final_tests),
                            ("smoothness", self._load_smoothness), ("month by month", self._load_months),
-                           ("measurements", self._load_measures), ("findings", self._load_findings)):
+                           ("measurements", self._load_measures), ("findings", self._load_findings),
+                           ("inspections and returns", self._load_logs)):
             try:
                 step()
             except Exception as exc:             # a failed part is NAMED, never an empty list
@@ -272,7 +276,7 @@ class ModelData:
                 self.failed[name] = f"{type(exc).__name__}: {exc}"
         for key, title in (("units", "Unit history"), ("final_test", "Final test units"),
                            ("smoothness", "Smoothness tests"), ("months", "Month by month"),
-                           ("findings", "What the data says")):
+                           ("findings", "What the data says"), ("logs", LOGS_TITLE)):
             self.sheets.setdefault(key, Sheet(key, title, [], []))
 
     # ---- reading ---------------------------------------------------------------------------
@@ -391,6 +395,16 @@ class ModelData:
             sheet.record[id(row)] = {"kind": "final_test", "final_test_id": r[16], "serial": r[0],
                                      "model": self.model, "date": row[1]}
         self.sheets["final_test"] = sheet
+
+    def _load_logs(self) -> None:
+        """Every quality-log row counted under this model (core/quality_logs, read in on Process new
+        files), newest first: its inspection rejects, its MRB scrap and rework, its returns, its
+        element turnbacks -- core/quality_logs.model_table, the export's sheet of the same name."""
+        from laser_trim_analyzer.core import quality_logs as QL
+        _titles, rows = QL.model_table(self.db, self.model)
+        for r in rows:
+            r[0] = when(r[0])
+        self.sheets["logs"] = Sheet("logs", LOGS_TITLE, [Col(t, k) for t, k in QL.MODEL_TABLE], rows, date_col=0)
 
     def _load_smoothness(self) -> None:
         cols = [Col("Serial"), Col("Date", "date"), Col("Result", "status"),

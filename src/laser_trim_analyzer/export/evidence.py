@@ -193,6 +193,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
         This is the 'export the model to Excel and read its whole history'
         workflow — judging whether the process is moving for better or worse.
       * Monthly summary — units, pass rate, and metric means per month
+      * Inspections, MRB and returns — the model's rows from the quality logs (core/quality_logs)
     """
     import pandas as pd
     from math import isfinite
@@ -548,6 +549,10 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
         pd.DataFrame(smooth_rows, columns=(None if smooth_rows else _sm_cols))\
             .to_excel(xl, sheet_name="Smoothness", index=False)
         pd.DataFrame(monthly_rows).to_excel(xl, sheet_name="Monthly summary", index=False)
+        # The model's quality-log rows: the Model page's "Inspections & returns" list, one body.
+        from laser_trim_analyzer.core.quality_logs import MODEL_TABLE_TITLE, model_table
+        log_heads, log_rows = model_table(db, model)
+        pd.DataFrame(log_rows, columns=log_heads).to_excel(xl, sheet_name=MODEL_TABLE_TITLE, index=False)
 
         # Color the disposition columns (work finding #7): linearity is the
         # zero-tolerance customer rule — red/green beats True/False on a page

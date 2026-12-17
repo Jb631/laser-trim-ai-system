@@ -51,6 +51,9 @@ class Grid(QtCore.QAbstractTableModel):
         v = self.view[index.row()][index.column()]
         if role == Qt.DisplayRole:
             return col.show(v)
+        if role == Qt.ToolTipRole:                    # words cut short by the column read in full on hover
+            text = col.show(v)
+            return text if (not col.numeric and text not in ("", "—")) else None
         if role == Qt.TextAlignmentRole:
             return int(Qt.AlignVCenter | (Qt.AlignRight if col.right else Qt.AlignLeft))
         if role == Qt.ForegroundRole:

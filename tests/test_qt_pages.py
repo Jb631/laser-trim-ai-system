@@ -154,6 +154,21 @@ def test_the_overview_shows_the_apps_unit_yields_and_one_row_per_model(win):
     assert not image.isNull() and image.pixelColor(5, 5) != image.pixelColor(image.width() // 2, 150)
 
 
+def test_the_overview_list_switches_between_models_stations_and_months(win, qapp):
+    page = win.pages["overview"]
+    assert page.grid.sheet.key == "models"
+    page.clicked("view", 1)
+    assert page.grid.sheet.key == "line" and page.grid.sheet.rows[0][0] == "Element plate"
+    assert [r[0] for r in page.grid.sheet.rows][2] == "Laser trim"
+    page.clicked("view", 2)
+    assert page.grid.sheet.key == "months" and page.grid.sheet.rows[0][0].startswith("May 2026")
+    page._open_row(page.table.model().index(0, 0))          # a month is not a model: nothing opens
+    assert win.pages["model"].data is None
+    page.clicked("period", 2)                                # a new period keeps the list chosen
+    assert _settle(qapp, lambda: page.data is not None and page.data.days == 365)
+    assert page.grid.sheet.key == "months"
+
+
 def test_a_model_opens_from_the_overview_with_its_lists_and_figures(win, qapp):
     page = win.pages["model"]
     win.pages["overview"]._open_row(win.pages["overview"].table.model().index(0, 0))
@@ -248,16 +263,24 @@ def test_a_long_heading_takes_two_lines_so_a_column_of_numbers_is_not_as_wide_as
 
 
 def test_the_plant_list_shows_every_figure_through_the_dollars_without_scrolling_sideways(win, qapp):
+    """The app's own figures, through the dollars, fit at every size. The quality logs' figures come
+    right after them (K7, 2026-12-17) -- all in view on a 1920 screen, a short scroll on a laptop --
+    and only words come after those."""
+    from laser_trim_analyzer.gui.qt.overview_data import LOG_COLUMNS
     page = win.pages["overview"]
     sheet = page.data.sheet
     last = next(i for i, c in enumerate(sheet.cols) if c.title.startswith("Lost at final test"))
-    assert [c.title for c in sheet.cols[last + 1:]] == ["Stored under", "Note"]      # only words come after the figures
+    logs = [t for _s, t in LOG_COLUMNS]
+    assert [c.title for c in sheet.cols[last + 1:]] == logs + ["Stored under", "Note"]
     for size in ((1920, 1080), (1472, 899), (1366, 768), (1280, 720)):
         win.resize(*size)
         qapp.processEvents()
         room = page.table.viewport().width()
         need = sum(page.table.columnWidth(k) for k in range(last + 1))
         assert 300 < need <= room, f"{size}: the figures need {need} px and the list has {room}"
+        if size == (1920, 1080):
+            every = sum(page.table.columnWidth(k) for k in range(last + 1 + len(logs)))
+            assert every <= room, f"{size}: every figure needs {every} px and the list has {room}"
 
 
 def test_a_bar_of_the_spread_opens_the_readings_in_it_and_clearing_brings_the_rest_back(win, qapp):
@@ -471,3 +494,14 @@ def test_the_entry_point_starts_the_new_screens_on_the_apps_own_database(monkeyp
     with pytest.raises(SystemExit) as stop:
         main()
     assert stop.value.code == 0 and seen["allowed"] is True and seen["config"] is not None
+
+
+def test_a_words_cell_shows_in_full_on_hover_and_a_figure_does_not_need_to(qapp):
+    from laser_trim_analyzer.gui.qt.grid import Grid
+    from laser_trim_analyzer.gui.qt.model_data import Col, Sheet
+    long = "RMA list: units returned for a problem with the unit · not counted: 110 cause not decided yet"
+    g = Grid(Sheet("x", "x", [Col("Station"), Col("Units lost", "int"), Col("Counted from")], [["Returns", 286, long]]))
+    assert g.data(g.index(0, 2), Qt.ToolTipRole) == long
+    assert g.data(g.index(0, 1), Qt.ToolTipRole) is None
+    g2 = Grid(Sheet("x", "x", [Col("Counted from")], [[None]]))
+    assert g2.data(g2.index(0, 0), Qt.ToolTipRole) is None

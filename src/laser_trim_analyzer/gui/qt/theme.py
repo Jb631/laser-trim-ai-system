@@ -25,6 +25,7 @@ QMainWindow, QDialog {{ background: {BG0}; }}
 QTableView {{ background: {BG1}; alternate-background-color: #141b27; color: {TEXT}; border: none; outline: 0;
               selection-background-color: {BG3}; selection-color: {TEXT}; font-size: 13px; }}
 QTableView::item {{ padding: 0 8px; border: none; }}
+QHeaderView {{ background: {BG1}; border: none; }}
 QHeaderView::section {{ background: {BG1}; color: {DIM}; border: none; border-bottom: 1px solid {LINE};
                         padding: 9px 8px; font-size: 11.5px; }}
 QTableCornerButton::section {{ background: {BG1}; border: none; }}
