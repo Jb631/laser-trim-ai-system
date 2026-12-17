@@ -1516,6 +1516,7 @@ def check_quality_lines_on_database(db, raw) -> None:
     into the copy is a WARN, never a PASS."""
     from laser_trim_analyzer.core import quality_logs as QL
     from laser_trim_analyzer.core.yield_stats import compute_ft_unit_yield, compute_unit_yield
+    from laser_trim_analyzer.gui.qt.model_data import period_cutoff
     from laser_trim_analyzer.gui.qt.overview_data import MONTHS_AT_LEAST, OverviewData
 
     # ---- the reader: what the copy holds is what each file gives now
@@ -1602,9 +1603,9 @@ def check_quality_lines_on_database(db, raw) -> None:
     # ---- month by month, at the page's 90 days (the list covers at least a year)
     ov = OverviewData(db, days=90)
     sheet = ov.views["months"]
-    cut = ov.cutoff
+    cut = ov.cutoff                       # the list's window: at least 365 calendar days, from midnight
     if cut is not None and ov.newest is not None:
-        cut = min(cut, ov.newest - timedelta(days=MONTHS_AT_LEAST))
+        cut = min(cut, period_cutoff(ov.newest, MONTHS_AT_LEAST))
     cut_rule = cut if cut is not None else datetime.now() - timedelta(days=36500)
     heads = [c.title for c in sheet.cols]
     col = {h: i for i, h in enumerate(heads)}

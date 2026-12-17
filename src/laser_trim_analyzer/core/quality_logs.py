@@ -181,7 +181,11 @@ def _book(data: bytes, suffix: str) -> Tuple[List[Tuple[str, Callable[[], Iterab
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")            # openpyxl warns about data validation it ignores
         book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    return [(ws.title, (lambda ws=ws: ws.iter_rows(values_only=True))) for ws in book.worksheets], book.close
+
+    def rows(ws):
+        ws.reset_dimensions()          # a sheet's own size tag can be wrong ("A1"): read to its end
+        return ws.iter_rows(values_only=True)
+    return [(ws.title, (lambda ws=ws: rows(ws))) for ws in book.worksheets], book.close
 
 
 @dataclass
@@ -207,8 +211,10 @@ SPECS = {
                            "issued": ("issued date", "issued"),
                            "status": ("status",),
                            "model": ("betatronix model #", "model #", "model"),
-                           "qty": ("original qty", "original qty.", "qty")},
-                     want={"received": ("receiv d date", "received date", "received"),
+                           "qty": ("original qty", "original qty.", "qty"),
+                           # these three decide whether a return counts: without one, every return
+                           # would quietly become never-received, or a unit problem
+                           "received": ("received date", "receiv d date", "received"),
                            "defect": ("defect category", "defect cat"),
                            "cause": ("root cause category", "rc cat")}),
     "turnback": _Spec("turnback", "LOG",
@@ -261,7 +267,7 @@ def read_log(log: str, path: str) -> LogRead:
     finally:
         close()
     wanted = ", ".join(f"“{names[0]}”" for names in spec.need.values())
-    raise LogFormatError(f"{p.name} has no sheet with the {TITLES[log].lower()}' headings ({wanted})")
+    raise LogFormatError(f"{p.name} has no sheet with the {TITLES[log]} headings ({wanted})")
 
 
 def _get(row: Sequence[Any], cols: Dict[str, int], fld: str) -> Any:

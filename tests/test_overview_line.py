@@ -163,3 +163,16 @@ def test_a_models_page_lists_its_inspections_mrb_and_returns(db, tmp_path):
     assert first[heads.index("Counted")] is True
     assert len(sheet.in_period(D(2026, 1, 1))) == 1                                # it follows the period
     assert "logs" not in page.failed
+
+
+def test_the_month_list_starts_at_midnight_on_the_first_day_of_its_year(db):
+    """The list covers 365 calendar days ending on the newest file's day, from midnight: the same
+    first day as the 12-month period. It used to start a year back at the newest file's TIME of
+    day, so that first morning's units were missing (review, 2026-12-17)."""
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _trim(db, "6607", 1, "PASS", day=D(2026, 6, 1, 15, 0))      # the newest file: 3 pm
+    _trim(db, "6607", 2, "PASS", day=D(2025, 6, 2, 8, 0))       # the list's first day, 8 am: in
+    _trim(db, "6607", 3, "PASS", day=D(2025, 6, 1, 16, 0))      # the day before, 4 pm: out
+    rows = {r[0]: r for r in OverviewData(db, days=90, now=D(2026, 6, 2)).views["months"].rows}
+    assert "Jun 2025 (from 2 Jun)" in rows and rows["Jun 2025 (from 2 Jun)"][1] == 1, sorted(rows)
+    assert OverviewData(db, days=365, now=D(2026, 6, 2)).cutoff == D(2025, 6, 2)

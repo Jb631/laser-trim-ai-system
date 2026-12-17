@@ -251,3 +251,37 @@ def test_rows_with_no_model_still_count_in_the_station_totals(tmp_path, db):
         [2, D(2026, 3, 2), "Final Inspection", "9001", "9001", None, 5, 1, "None", None, None, None]])
     QL.read_into(db, "inspection", path)
     assert db.quality_losses(None, None)["final_inspection"] == {None: [2, 10], "9001": [1, 5]}
+
+
+def test_a_sheet_that_misstates_its_own_size_is_still_read_whole(tmp_path):
+    """Some programs write a size tag that says "A1" whatever the sheet holds, and a read-only
+    openpyxl read trusts it. The reader reads to the end of the sheet (review, 2026-12-17)."""
+    import re
+    import zipfile
+    from pathlib import Path
+    from laser_trim_analyzer.core import quality_logs as QL
+    good = Path(inspection_file(tmp_path))
+    bad = tmp_path / "Inspection_Reports_v4.xlsx"
+    with zipfile.ZipFile(good) as zin, zipfile.ZipFile(bad, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith("xl/worksheets/"):
+                data = re.sub(rb'<dimension ref="[^"]*"', b'<dimension ref="A1"', data)
+            zout.writestr(item, data)
+    assert b'<dimension ref="A1"' in zipfile.ZipFile(bad).read("xl/worksheets/sheet2.xml")
+    assert len(QL.read_log("inspection", str(bad)).rows) == len(QL.read_log("inspection", str(good)).rows) == 8
+
+
+def test_a_returns_list_without_the_columns_that_decide_a_return_is_refused_by_name(tmp_path):
+    """The received date, the defect category and the root cause decide whether a return counts.
+    Without one, every return would quietly become never-received, or a unit problem: the file is
+    refused instead, and the message names the headings (review, 2026-12-17)."""
+    from laser_trim_analyzer.core import quality_logs as QL
+    row = [9, D(2026, 4, 1), D(2026, 4, 9), None, "Closed", None, 9001, 4, "Linearity Issue", "Assembly"]
+    for drop in ("Receiv'd Date", "Defect Category", "Root cause Category"):
+        i = RMA_HEAD.index(drop)
+        path = _book(tmp_path / f"RMA {i}.xlsx", "RMA List", 1, RMA_HEAD[:i] + RMA_HEAD[i + 1:], [row[:i] + row[i + 1:]])
+        with pytest.raises(QL.LogFormatError) as err:
+            QL.read_log("returns", path)
+        said = str(err.value)
+        assert "has no sheet with the Returns (RMA list) headings" in said and "received date" in said, said

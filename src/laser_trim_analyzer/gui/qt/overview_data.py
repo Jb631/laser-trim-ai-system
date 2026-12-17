@@ -275,9 +275,9 @@ class OverviewData:
 
     # ---- month by month -----------------------------------------------------------------------
     def _months(self) -> None:
-        cut = self.cutoff
+        cut = self.cutoff                  # at least the 365 calendar days to the newest file, from midnight
         if cut is not None and self.newest is not None:
-            cut = min(cut, self.newest - timedelta(days=MONTHS_AT_LEAST))
+            cut = min(cut, period_cutoff(self.newest, MONTHS_AT_LEAST))
         trim = ys.unit_yield_by_month(self.db, cut)
         ft = ys.ft_unit_yield_by_month(self.db, cut)
         lasers = [k for k in LASER_ORDER if any(k in m for m in trim.values())]

@@ -325,12 +325,17 @@ class SettingsPage(QtWidgets.QWidget):
     def forget_log(self, log: str) -> None:
         if not self.host.config.quality_logs.paths.get(log):
             return
+        state = self.logs[log]["state"]
+        busy = self.host.busy()
+        if busy:                  # a read in flight would store the rows again after they were taken out
+            state.setText(f"{busy} is still running — let it finish first: it may be reading this log.")
+            return
         if not self.confirm("Stop reading this log", f"Stop reading the {in_text(QL.TITLES[log])}?\n\n"
                             "What was read from it is taken out of the app; the file itself is not touched."):
             return
         self.host.config.quality_logs.paths.pop(log, None)
-        state = self.logs[log]["state"]
         self.run(state, lambda: f"{self.host.db.forget_quality_log(log):,} rows taken out of the app.",
+                 job=f"Taking the {in_text(QL.TITLES[log])} out",
                  then=lambda _r, _e: (self._saved(f"{QL.TITLES[log]} is no longer read."), self.host.data_changed()))
 
     def read_log(self, log: str) -> None:
@@ -896,9 +901,11 @@ class SettingsPage(QtWidgets.QWidget):
                 self.regrade_stop.setEnabled(False)
                 if err is None:
                     self.host.data_changed()
-            self.run(self.db_status, lambda: regrade_final_tests(self.host.db, progress=progress, cancel=cancel,
-                                                                 only_legacy=True, apply=True).summary(),
-                     job="A final-test re-grade", cancel=cancel, then=finish)
+            if not self.run(self.db_status, lambda: regrade_final_tests(self.host.db, progress=progress, cancel=cancel,
+                                                                        only_legacy=True, apply=True).summary(),
+                            job="A final-test re-grade", cancel=cancel, then=finish):
+                self._regrade_cancel = None                # another job started between the count and the yes
+                self.regrade_stop.setEnabled(False)
         self._count_then(self.host.db.count_legacy_ft_verdicts, ask, "Re-grade final tests", go)
 
     def stop_regrade(self) -> None:

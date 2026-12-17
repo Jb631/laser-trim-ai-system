@@ -263,3 +263,64 @@ def test_one_long_run_at_a_time_and_the_window_stays_open_during_one(win, page, 
     assert page.db_status.text().startswith("Process new files is still running")
     hold.set()
     assert _settle(qapp, lambda: not proc.running)
+
+
+# ---- review, 2026-12-17 ----------------------------------------------------------------------------
+def test_a_log_is_not_dropped_while_a_run_could_put_it_back(win, page, qapp, tmp_path, monkeypatch):
+    """"Stop reading it" waits for a running job: a read in flight would store the rows again after
+    they were taken out, while the row said they were gone."""
+    path = mrb_file(tmp_path)
+    monkeypatch.setattr(page, "ask_file", lambda *a, **k: path)
+    page.show_section("files")
+    page.choose_log("mrb")
+    state = page.logs["mrb"]["state"]
+    assert _settle(qapp, lambda: "2 rows, 2 counted" in state.text())
+    asked = []
+    monkeypatch.setattr(page, "confirm", lambda *a, **k: asked.append(a) or True)
+    cancel = threading.Event()
+    win.job_started("Processing new files", cancel)
+    page.forget_log("mrb")
+    assert asked == [] and "still running" in state.text()        # refused before it asks
+    assert win.config.quality_logs.paths == {"mrb": path} and win.db.quality_log_files()["mrb"]["rows"] == 2
+    win.job_ended(cancel)
+    page.forget_log("mrb")
+    assert _settle(qapp, lambda: "mrb" not in win.db.quality_log_files())
+    assert win.config.quality_logs.paths == {} and len(asked) == 1
+
+
+def test_a_failure_reading_the_logs_keeps_the_folders_report(win, qapp, tmp_path, monkeypatch):
+    import laser_trim_analyzer.gui.qt.process_page as pp
+    from laser_trim_analyzer.core.ingest_run import IngestReport
+    monkeypatch.setattr(win, "data_changed", lambda: None)
+
+    def folders(*a, on_folder_start=None, **k):
+        on_folder_start(1, 1, str(tmp_path))
+        return IngestReport()
+
+    def locked(*a, **k):
+        raise OSError("invented: the database is locked")
+    monkeypatch.setattr(pp.ingest_run, "run_folders", folders)
+    monkeypatch.setattr(pp.QL, "read_all", locked)
+    proc = win.pages["process"]
+    win.config.ingest.folders = [str(tmp_path)]
+    win.config.quality_logs.paths["mrb"] = mrb_file(tmp_path)
+    proc.refresh()
+    assert proc.start() is True
+    assert _settle(qapp, lambda: not proc.running)
+    said = proc.summary.text()
+    assert not said.startswith("Stopped") and len(said.splitlines()) >= 2, said        # the folders' line stays
+    assert said.splitlines()[-1] == "The quality logs could not be read — OSError: invented: the database is locked", said
+
+
+def test_a_regrade_refused_at_the_last_moment_leaves_no_stop_button_lit(win, page, qapp, monkeypatch):
+    page.show_section("database")
+    cancel = threading.Event()
+
+    def count_then(count, ask, title, go):
+        win.job_started("Processing new files", cancel)           # started between the count and the yes
+        go()
+    monkeypatch.setattr(page, "_count_then", count_then)
+    page.regrade()
+    assert "still running" in page.db_status.text()
+    assert not page.regrade_stop.isEnabled() and page._regrade_cancel is None
+    win.job_ended(cancel)

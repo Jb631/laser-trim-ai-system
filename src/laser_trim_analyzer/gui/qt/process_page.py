@@ -205,11 +205,15 @@ class ProcessPage(QtWidgets.QWidget):
                 folders, db=self.host.db, config=self.host.config, incremental=True, progress=coalescer,
                 on_phase=self.phase.emit, on_total=lambda n: state.__setitem__("n", n),
                 on_folder_start=folder_start, cancel=cancel) if folders else None
-            lines = [] if cancel.is_set() else QL.read_all(self.host.db, logs, say=self.phase.emit)
-        except Exception as exc:                      # both return failures as data; this is something else
+        except Exception as exc:                      # it returns failures as data; this is something else
             logger.exception("Ingest run failed")
             self.finished.emit(exc)
             return
+        try:                                          # the folders' report stands whatever the logs do
+            lines = [] if cancel.is_set() else QL.read_all(self.host.db, logs, say=self.phase.emit)
+        except Exception as exc:
+            logger.exception("Reading the quality logs failed")
+            lines = [f"The quality logs could not be read — {type(exc).__name__}: {exc}"]
         self.finished.emit((report, lines))
 
     def _tick(self) -> None:

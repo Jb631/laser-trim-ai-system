@@ -1301,6 +1301,16 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
       - [x] A model's page has "Inspections & returns": every log row counted under it, newest
         first, following the period; the model export carries the same list as a sheet
         (`core/quality_logs.model_table`, one body). A cell cut short shows in full on hover.
+      - [x] A code review of K7 (read-only) found five real bugs, each fixed test-first: "Stop
+        reading it" could be undone by a read in flight (it now waits for a running job, and is
+        one); the month list started a year back at the newest file's TIME of day, so its first
+        morning's units were missing (now from midnight: 8,418 units, the same as the 12-month
+        period, where it said 8,419); a failure reading the logs threw away the folders' report;
+        a workbook whose own size tag is wrong ("A1") was refused as having no headings; and the
+        RMA list's received date, defect and root-cause columns were optional, so a renamed heading
+        would have re-sorted every return in silence -- they are required now, and a file without
+        one is refused by name. Also: a re-grade refused at the last moment no longer leaves Stop lit.
+        Left as it is: a read hung on a share that has gone keeps the window from closing (it says why).
       - [x] Sweep: `app_qa_sweep.py <copy> --only quality-lines` (and in the full sweep) holds every
         log read into the copy to what its file gives now, Station by station to this file's own
         SQL and to the unit rule, and Month by month to the unit rule, lasers adding up to all.
