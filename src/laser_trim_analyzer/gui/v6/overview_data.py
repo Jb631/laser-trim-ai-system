@@ -41,7 +41,6 @@ still load: a crash must never read as "0 models need a look" (CLAUDE.md: a fail
 look like a result).
 """
 import logging
-import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -62,7 +61,8 @@ logger = logging.getLogger(__name__)
 
 # Hand-trimmed AFTER the laser, so a laser PASS on them is hand-trim workload, not yield: their cards
 # and rows carry a "hand trim" tag. ONE list, core/model_names (it also sets their 20x suspect line).
-from laser_trim_analyzer.core.model_names import HAND_TRIM_MODELS  # noqa: E402
+from laser_trim_analyzer.core.model_names import HAND_TRIM_MODELS, split_part  # noqa: E402
+from laser_trim_analyzer.core import cost_priorities  # noqa: E402
 
 WINDOW_DAYS = 90        # "Last 90 days": what every card and row is about
 PRIOR_DAYS = 365        # "was X%": the year before those 90 days
@@ -81,8 +81,8 @@ PART_TREND = "the yield chart by laser"
 PART_MONEY = "the dollars lost at final test"
 
 # The share of a unit's price lost when it fails at final test, when the config gives none
-# (config.ActiveModelsConfig.cost_ratio's own default; core/cost_priorities falls back the same).
-DEFAULT_COST_RATIO = 0.5
+# (config.ActiveModelsConfig.cost_ratio's own default): core/cost_priorities' own.
+DEFAULT_COST_RATIO = cost_priorities.DEFAULT_COST_RATIO
 
 # The chart of each laser and the company (James, 2026-10-04: "on the overveiw screen i no longer
 # have each laser charted overall?"): the Company trends chart itself, its last 12 months by month.
@@ -124,9 +124,9 @@ class Card:
     # The systems (the code's letters) with a graded trim in the 90 days, in the shop's order --
     # laser 1, 2, 3; [] for none (a final-test card); None when the pass rates could not be read.
     lasers: Optional[List[str]] = field(default_factory=list)
-    # Final-test FAILs in the 90 days, and what they cost: x unit price x cost ratio. money is None
-    # for a model with no price -- and both are None when the money read failed
-    # (Overview.money_total None says which).
+    # The UNITS that failed final test in the 90 days (each once -- James, 2026-12-17), and what
+    # they cost: x unit price x cost ratio. money is None for a model with no price -- and both
+    # are None when the money read failed (Overview.money_total None says which).
     ft_fails: Optional[int] = None
     money: Optional[float] = None
     newest: Optional[date] = None        # the day of its newest counted file (trim, or final test)
@@ -244,13 +244,20 @@ def header_line(ov: Overview) -> str:
 
 
 def money_text(ov: Overview, item) -> str:
-    """One model's dollars, for its detail: "$1,234 · 12 failed final test", "no price · 3 failed
-    final test", "$0" -- or "could not be worked out" (never "no price" over a failed read)."""
+    """One model's dollars, for its detail: "$1,234 · 12 units failed final test", "no price ·
+    1 unit failed final test", "$0" -- or "could not be worked out" (never "no price" over a
+    failed read). The count is UNITS, each once: it is what the dollars charge. A row that is one
+    track or cup of a model says where its final test is counted: "counted under 7953"."""
     if not money_known(ov) or item.ft_fails is None:
         return "could not be worked out"
+    model, letter = split_part(item.model)
+    if letter:
+        # One track or cup of a model: final test is counted on the assembled unit, under the
+        # model (core/yield_stats), and its dollars are in the header's total, once.
+        return f"counted under {model}"
     words = "no price" if item.money is None else dollars(item.money)
     if item.ft_fails:
-        words += f" · {item.ft_fails:,} failed final test"
+        words += f" · {item.ft_fails:,} unit{'' if item.ft_fails == 1 else 's'} failed final test"
     return words
 
 
@@ -414,8 +421,7 @@ def load_overview(db, *, prices: Optional[Dict[Any, Any]] = None, cost_ratio: Op
     # without them (or with no trim on record) there is no window, and the total stays unknown.
     if anchor_day is not None and rates_known:
         try:
-            _charge(ov, _ft_fails_by_model(db, anchor_day, now),
-                    _clean_prices(prices), _clean_ratio(cost_ratio))
+            _charge(ov, _ft_units_by_model(db, anchor_day), prices, cost_ratio)
         except Exception as exc:
             logger.exception("Overview: the dollars lost at final test could not be worked out")
             ov.failed[PART_MONEY] = _why(exc)
@@ -544,56 +550,39 @@ def _ft_rates_by_day(db, models: Iterable[str], anchor_day: date, now: Optional[
     return _by_model_day(rows)
 
 
-def _ft_fails_by_model(db, anchor_day: date, now: Optional[datetime]) -> Dict[str, int]:
-    """{model: final-test FAILs in the 90 calendar days ending on the anchor's day} for EVERY model
-    that has one -- on the page or not: the header's total is the full cost. The final tests
-    `_ft_rates_by_day` counts, the FAIL ones, in the window the cards and rows count."""
-    from sqlalchemy import func
-    from laser_trim_analyzer.database.models import FinalTestResult as DBFT, StatusType
+def _ft_units_by_model(db, anchor_day: date) -> Dict[str, dict]:
+    """{model: {"units", "failed", ...}} -- the unit rule's final-tested units (core/yield_stats:
+    a model and a unit number, the last test of each kind standing) FIRST tested in the 90
+    calendar days ending on the anchor's day, for EVERY model that has one -- on the page or not:
+    the header's total is the full cost. Units, not files: a unit that failed twice is one."""
+    from laser_trim_analyzer.core import yield_stats as ys
     first, _prior = _window(anchor_day)
-    with db.session() as s:
-        # By calendar DAY, as the cards' and rows' own counts are (_summarise reads date()).
-        rows = (s.query(DBFT.model, func.count(DBFT.id))
-                .filter(DBFT.overall_status == StatusType.FAIL, *_ft_counted(DBFT, now),
-                        func.date(DBFT.file_date).between(first.isoformat(), anchor_day.isoformat()))
-                .group_by(DBFT.model).all())
-    return {m: int(n) for m, n in rows if m and n}
+    start = datetime(first.year, first.month, first.day)
+    end = datetime(anchor_day.year, anchor_day.month, anchor_day.day) + timedelta(days=1)
+    return ys.ft_units_by_model(db, start, until=end)
 
 
-def _clean_prices(prices) -> Dict[str, float]:
-    """{model: price} as floats, keyed by the model's name as text (YAML may hand either a string
-    or a number for either); an entry that is not a finite number is no price at all."""
-    out: Dict[str, float] = {}
-    for model, price in (prices or {}).items():
-        try:
-            value = float(price)
-        except (TypeError, ValueError):
-            logger.warning("Overview: the price for %s is not a number; treated as no price", model)
-            continue
-        if math.isfinite(value):
-            out[str(model)] = value
-    return out
+def _whole_model(name: str) -> Optional[str]:
+    """The unit rule's name for a row that IS a model ("6644-04" is "6644-4"); None for a row that
+    is one lettered track or cup of a model -- final test is counted on the assembled unit, under
+    the model, so a letter's row carries no failed units and no dollars of its own."""
+    model, letter = split_part(name)
+    return None if letter else model
 
 
-def _clean_ratio(cost_ratio) -> float:
-    try:
-        value = float(cost_ratio)
-    except (TypeError, ValueError):
-        return DEFAULT_COST_RATIO
-    return value if math.isfinite(value) else DEFAULT_COST_RATIO
-
-
-def _charge(ov: Overview, fails: Dict[str, int], prices: Dict[str, float], ratio: float) -> None:
-    """Each card's and row's final-test fails and dollars (its own); the header's total and the
+def _charge(ov: Overview, units: Dict[str, dict], prices, cost_ratio) -> None:
+    """Each card's and row's failed units and dollars (its own); the header's total and the
     unpriced count over EVERY model that failed final test in the window; whether any price was
-    loaded at all."""
+    loaded at all. One rule: core/cost_priorities.charge (each failed unit once)."""
+    lost = cost_priorities.charge(units, prices, cost_ratio)
     for item in list(ov.cards) + list(ov.others):
-        item.ft_fails = fails.get(item.model, 0)
-        price = prices.get(item.model)
-        item.money = None if price is None else item.ft_fails * price * ratio
-    ov.money_total = sum((n * prices[m] * ratio for m, n in fails.items() if m in prices), 0.0)
-    ov.unpriced = sum(1 for m, n in fails.items() if n and m not in prices)
-    ov.no_prices = not prices
+        model = _whole_model(item.model)
+        item.ft_fails = (lost["models"].get(model) or {}).get("failed", 0) if model else 0
+        price = lost["prices"].get(model) if model else None
+        item.money = None if price is None else item.ft_fails * price * lost["ratio"]
+    ov.money_total = lost["total"]
+    ov.unpriced = lost["unpriced"]
+    ov.no_prices = lost["no_prices"]
 
 
 def _lasers(newest_by_system: Optional[Dict[str, date]], anchor_day: Optional[date]) -> List[str]:

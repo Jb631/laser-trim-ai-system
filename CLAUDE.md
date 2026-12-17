@@ -167,6 +167,10 @@ green once). New features get a sweep entry in the same commit.
    ignore those cells." Blank cells are ungraded, never 0.0. One grading body,
    `core/ft_regrade.grade_ft_track`, shared by the processor and the re-grade
    repair pass.
+8. **Dollars lost at final test** (James, 2026-12-17: "Each failed unit once")
+   - failed UNITS x unit price x cost ratio, never failed tests: a unit that
+   failed three times is charged once, one that failed then passed is not. One
+   rule, `core/cost_priorities.lost_at_final_test`, for every screen.
 
 ### What must never be stored (hard-won, 2026-09-20)
 - **A blank measurement is ungraded, never 0.0** — dead centre of the band is the most flattering

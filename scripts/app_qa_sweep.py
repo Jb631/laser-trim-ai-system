@@ -1373,6 +1373,48 @@ def check_new_screens_on_database(db, raw) -> None:
                   f"page {ft.get('big')}% of {said} units, {said_failed} failed; rule final "
                   f"{f['final_yield']:.1f}% of {f['gradeable_units']}, {f['failed_units']} failed; the "
                   f"list adds up to {total('Units final-tested')} and {total('Units failed at final test')}")
+        # The dollars: each failed UNIT once (James, 2026-12-17), over the page's own period. The
+        # prices here are INVENTED (10 a unit) -- the config's are customer data and are not needed
+        # to hold the arithmetic. Each half of the list is priced in turn, so every model is checked
+        # priced and unpriced, and the tile's "N more with no price" is exercised.
+        failed_col = ov.sheet.col("Units failed at final test")
+        names = sorted(r[0] for r in ov.sheet.rows)
+        if not any(r[failed_col] for r in ov.sheet.rows):
+            warn(f"new screens: no unit failed final test in the plant page's window ({label}) -- "
+                 "its dollars are checked on nothing")
+        else:
+            said_halves, wrong_halves = [], []
+            for half in (0, 1):
+                invented = {m: 10.0 for m in names[half::2]}
+                page = OverviewData(db, days=days, prices=invented, cost_ratio=0.5)
+                money_col = next((i for i, c in enumerate(page.sheet.cols)
+                                  if c.title.startswith("Lost at final test")), None)
+                rows = {r[0]: r for r in page.sheet.rows}
+                want = {m: (None if m not in invented or r[failed_col] is None
+                            else r[failed_col] * 10.0 * 0.5) for m, r in rows.items()}
+                off = ["no dollars column"] if money_col is None else sorted(
+                    m for m, r in rows.items()
+                    if (want[m] is None) != (r[money_col] is None)
+                    or (want[m] is not None and abs(r[money_col] - want[m]) > 1e-6))
+                tile = page.tiles.get("money") or {}
+                charged = sum(r[failed_col] or 0 for m, r in rows.items() if m in invented)
+                others = sum(r[failed_col] or 0 for m, r in rows.items() if m not in invented)
+                said = _leading_count(tile.get("small"), "failed unit")
+                more = re.search(r"· ([\d,]+) more on ", tile.get("small") or "")
+                said_more = int(more.group(1).replace(",", "")) if more else 0
+                total = sum(v for v in want.values() if v is not None)
+                said_halves.append(f"half {half + 1}: {len(invented)} priced, the tile charges {said} "
+                                   f"failed units and names {said_more} more, the list {charged} and "
+                                   f"{others}; rows that differ {off[:6]}")
+                if (off or page.failed or tile.get("big") != f"${total:,.0f}" or said != charged
+                        or said_more != others or charged + others != f["failed_units"]):
+                    wrong_halves.append(half + 1)
+            check(f"new screens: a model's dollars lost at final test are its own failed units x its "
+                  f"price x the cost ratio -- each failed unit once -- and the tile is their total, "
+                  f"naming the failed units with no price (invented prices, each half of the list "
+                  f"priced in turn; {label})",
+                  not wrong_halves,
+                  "; ".join(said_halves) + f"; the final-test figure's failed units {f['failed_units']}")
         if u["gradeable_units"] or f["gradeable_units"]:
             (ok_t, said_t), (ok_f, said_f) = _fell_back_ok(ov.tiles.get("trim"), u), _fell_back_ok(ov.tiles.get("ft"), f)
             check(f"new screens: the plant page says how many units passed and then failed a later "
@@ -1459,35 +1501,47 @@ def check_new_screens_on_database(db, raw) -> None:
 
 def check_overview_money_on_database(db, raw, config=None) -> None:
     """The Overview's dollars lost at final test (option B, 2026-10-04; finish item 13: the dollars
-    hidden on Company trends, on the Overview), held to INDEPENDENT SQL with the CONFIG's prices:
-      * every card's and row's final-test fails are this file's own count of FAIL final tests --
-        dated, believable (not more than a day ahead) -- in the 90 calendar days ending on the newest
-        graded, believable, not-suspect trim file's day;
-      * its dollars are those fails x its configured unit price x the cost ratio -- none for a model
+    hidden on Company trends, on the Overview), held to the UNIT RULE with the CONFIG's prices.
+    Each failed UNIT is charged once (James, 2026-12-17) -- never each failed test:
+      * every card's and row's failed units are the unit rule's own (core/yield_stats
+        .ft_units_by_model: a model and a unit number, the last test of each kind standing) for the
+        units FIRST tested in the 90 calendar days ending on the newest graded, believable,
+        not-suspect trim file's day -- a window this file works out itself, by SQL. A row that is
+        one lettered track or cup carries none: final test is counted on the unit, under its model;
+      * its dollars are those units x its configured unit price x the cost ratio -- none for a model
         with no price, never $0;
-      * the header's total is the FULL cost: every model with a price that failed final test in
-        those days, on the page or not (as Company trends counts it); "N without a price" counts
-        every model that failed final test then with no price, on the page or not;
+      * the header's total is the FULL cost: every model with a price that has a failed unit in
+        those days, on the page or not; "N without a price" counts every model with a failed unit
+        then and no price, on the page or not;
       * with no price loaded at all, the header asks for prices -- never "$0 lost".
     Prices are CUSTOMER data: this prints model names and counts, never a price or a dollar figure.
     `config` is for tests (invented prices); the sweep reads the app's own (config.get_config).
-    Made to FAIL first (tests/test_overview_data.py): fails counted over a wider window, the cost
-    ratio ignored, the total or the unpriced count taken over the page's models only, an unpriced
-    model left uncounted, "$0 lost" with no prices. Nothing to compare is a WARN, never a PASS."""
+    Made to FAIL first (tests/test_overview_data.py): every failed TEST charged, units counted over
+    a wider window, the cost ratio ignored, the total or the unpriced count taken over the page's
+    models only, an unpriced model left uncounted, "$0 lost" with no prices. Nothing to compare is
+    a WARN, never a PASS."""
     import math
+    from laser_trim_analyzer.core.model_names import split_part
+    from laser_trim_analyzer.core.yield_stats import ft_units_by_model
     from laser_trim_analyzer.gui.v6 import overview_data as od
     if config is None:
         from laser_trim_analyzer.config import get_config
         config = get_config()
     am = config.active_models
-    prices = {}
-    for model, price in (am.model_prices or {}).items():
+    # A price belongs to the MODEL, as the unit rule spells it ("2475-08" is "2475-8"); where two
+    # names fall to one model its own spelling wins. This file's own reading, not the app's.
+    prices, own_name = {}, {}
+    for name in sorted((am.model_prices or {}), key=str):
         try:
-            value = float(price)
+            value = float(am.model_prices[name])
         except (TypeError, ValueError):
             continue
         if math.isfinite(value):
-            prices[str(model)] = value
+            model = split_part(str(name))[0]
+            prices.setdefault(model, value)
+            if model == str(name):
+                own_name[model] = value
+    prices.update(own_name)
     try:
         ratio = float(am.cost_ratio)
     except (TypeError, ValueError):
@@ -1518,53 +1572,66 @@ def check_overview_money_on_database(db, raw, config=None) -> None:
               ov.no_prices and "$" not in line and "Settings → Backlog" in line,
               f"no_prices={ov.no_prices}, a dollar sign in the line: {'$' in line}")
     day = str(newest)[:10]
-    fails = {m: n for m, n in raw.execute(
-        "SELECT model, COUNT(*) FROM final_test_results WHERE overall_status = 'FAIL'"
+    last = datetime.strptime(day, "%Y-%m-%d")
+    units = ft_units_by_model(db, last - timedelta(days=89), until=last + timedelta(days=1))
+    fails = {m: int(u["failed"]) for m, u in units.items() if u["failed"]}
+    tests = raw.execute(
+        "SELECT COUNT(*) FROM final_test_results WHERE overall_status = 'FAIL'"
         " AND file_date IS NOT NULL AND file_date <= ?"
-        " AND date(file_date) BETWEEN date(?, '-89 days') AND date(?) GROUP BY model",
-        (horizon, day, day)).fetchall() if m and n}
+        " AND date(file_date) BETWEEN date(?, '-89 days') AND date(?)",
+        (horizon, day, day)).fetchone()[0]
     if not fails:
-        warn("overview money: no model failed final test in the 90 days -- the dollars are checked "
+        warn("overview money: no unit failed final test in the 90 days -- the dollars are checked "
              "on nothing")
         return
+
+    def whole(x):
+        """The unit rule's model for a row that IS a model; None for one lettered track or cup."""
+        model, letter = split_part(x.model)
+        return None if letter else model
+
+    def units_of(x):
+        return fails.get(whole(x), 0) if whole(x) else 0
+
     items = list(ov.cards) + list(ov.others)
-    on_page = {x.model for x in items}
-    failing = [x for x in items if fails.get(x.model, 0)]
+    on_page = {whole(x) for x in items if whole(x)}
+    failing = [x for x in items if units_of(x)]
     if not failing:
-        warn("overview money: no card or row failed final test in the 90 days -- each model's "
+        warn("overview money: no card or row has a failed unit in the 90 days -- each model's "
              "dollars are checked on nothing", f"{len(items)} models on the page")
     else:
-        wrong = sorted(x.model for x in items if x.ft_fails != fails.get(x.model, 0))
-        check("overview money: each card's and row's final-test fails are the 90 days' FAIL final "
-              "tests, by independent SQL",
+        wrong = sorted(x.model for x in items if x.ft_fails != units_of(x))
+        check("overview money: each card's and row's failed units are the unit rule's for the 90 "
+              "days -- each unit once, never each failed test",
               not wrong,
-              f"{len(failing)} of {len(items)} models failed final test, "
-              f"{sum(fails.get(x.model, 0) for x in items):,} fails; differ: "
-              + ", ".join(f"{m} app={next(x.ft_fails for x in items if x.model == m)} "
-                          f"sql={fails.get(m, 0)}" for m in wrong[:6]))
+              f"{len(failing)} of {len(items)} models have a failed unit, "
+              f"{sum(units_of(x) for x in items):,} failed units on the page "
+              f"({sum(fails.values()):,} in all; {tests:,} failed tests by SQL in the same days); "
+              "differ: " + ", ".join(f"{x.model} app={x.ft_fails} rule={units_of(x)}"
+                                     for x in items if x.model in wrong[:6]))
 
         def expected(x):
-            price = prices.get(x.model)
-            return None if price is None else fails.get(x.model, 0) * price * ratio
+            price = prices.get(whole(x)) if whole(x) else None
+            return None if price is None else units_of(x) * price * ratio
 
         off = sorted(x.model for x in items
                      if (expected(x) is None) != (x.money is None)
                      or (x.money is not None and not math.isclose(x.money, expected(x),
                                                                   rel_tol=1e-9, abs_tol=1e-9)))
-        priced = [x for x in items if x.model in prices]
-        check("overview money: each card's and row's dollars are its fails x its configured price "
-              "x the cost ratio (none without a price)",
+        priced = [x for x in items if whole(x) in prices]
+        check("overview money: each card's and row's dollars are its failed units x its configured "
+              "price x the cost ratio (none without a price)",
               not off, f"{len(priced)} priced, {len(items) - len(priced)} without a price; "
                        f"differ: {off[:8]}")
 
     # The header: the full cost and the unpriced count, over EVERY model in the window.
     priced_fails = {m: n for m, n in fails.items() if m in prices}
     if not priced_fails:
-        warn("overview money: no priced model failed final test -- the header's total is checked "
+        warn("overview money: no priced model has a failed unit -- the header's total is checked "
              "on nothing", f"{len(prices)} priced in the config")
     else:
         total = sum(n * prices[m] * ratio for m, n in priced_fails.items())
-        check("overview money: the header's total is every priced model's final-test fails x price "
+        check("overview money: the header's total is every priced model's failed units x price "
               "x the cost ratio -- on the page or not",
               math.isclose(ov.money_total, total, rel_tol=1e-9, abs_tol=1e-6),
               f"{len(priced_fails)} priced models failed final test, "
@@ -1572,7 +1639,7 @@ def check_overview_money_on_database(db, raw, config=None) -> None:
     unpriced = sorted(m for m in fails if m not in prices)
     check("overview money: 'without a price' counts every model that failed final test with no "
           "price -- on the page or not", ov.unpriced == len(unpriced),
-          f"app {ov.unpriced} vs SQL {len(unpriced)} ({len(set(unpriced) - on_page)} not on the "
+          f"app {ov.unpriced} vs the rule {len(unpriced)} ({len(set(unpriced) - on_page)} not on the "
           f"page): {unpriced[:8]}")
 
 
@@ -6547,15 +6614,14 @@ def main() -> int:
 
     # ---- cost priorities: dashboard $-impact ranking (James 2026-07-14) ------
     # New money-board feature must be exercised, not just shipped: reconcile the
-    # $ math against the helper's own FT-fail count, and lock the ranking rule
-    # (priced models by dollars first, counts-only after).
+    # $ math against the UNIT RULE's failed units (each failed unit once -- James,
+    # 2026-12-17; not failed tests), and lock the ranking rule (priced models by
+    # dollars first, counts-only after).
     try:
         from laser_trim_analyzer.core.cost_priorities import compute_cost_priorities
-        rows = raw.execute("""
-            SELECT model, SUM(CASE WHEN overall_status='FAIL' THEN 1 ELSE 0 END) f
-            FROM final_test_results
-            WHERE file_date IS NOT NULL
-            GROUP BY model HAVING f >= 2 ORDER BY f DESC LIMIT 2""").fetchall()
+        from laser_trim_analyzer.core.yield_stats import ft_units_by_model
+        rows = sorted(((m, int(u["failed"])) for m, u in ft_units_by_model(db, None).items()
+                       if u["failed"] >= 2), key=lambda r: (-r[1], str(r[0])))[:2]
         if len(rows) >= 2:
             m_priced, f_priced = rows[0][0], int(rows[0][1])
             m_unpriced = rows[1][0]
@@ -6578,7 +6644,7 @@ def main() -> int:
                   f"{m_priced} ${by.get(m_priced, {}).get('dollar_impact')} "
                   f"(f={f_priced}) before unpriced {m_unpriced}")
         else:
-            warn("cost priorities: <2 FT-fail models in DB to exercise ranking")
+            warn("cost priorities: <2 models with two failed units in DB to exercise ranking")
     except Exception as e:
         check("cost priorities: helper", False, f"{type(e).__name__}: {e}")
 

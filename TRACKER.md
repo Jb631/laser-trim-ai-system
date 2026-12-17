@@ -6,7 +6,7 @@ step-by-step instructions at the work machine; this is the index above it.
 
 Last updated: 2026-12-16
 
-## ▶ Where things stand (Claude, 2026-12-16)
+## ▶ Where things stand (Claude, 2026-12-17)
 
 **New on 2026-12-16 — section K, the upgrade.** You said "i reply on this app for yeild data and
 after tonight im concerned my data im using for reports is not correct", then set the goal:
@@ -39,8 +39,17 @@ and only 25 failed and then passed. The cards on the new screens now say it unde
 ("46 passed, then failed a re-test"), at laser trim too. If a re-test after a pass should NOT
 overrule the pass, say so -- that would be a change to the rule, not a fix.
 
-**Yours to rule on, from K3:** the dollars lost at final test still count every failed TEST, so a
-unit that fails twice is charged twice. Say if it should be once per unit.
+**Ruled 2026-12-17 — the dollars lost at final test charge each failed UNIT once (K6).** You
+picked "Each failed unit once". A unit that failed three times is charged once; a unit that failed
+and then passed its re-test is not charged at all. Every screen that shows the figure uses the one
+rule now. On the work data (90 days to 11 Dec 2026) that is 320 failed units where 630 failed tests
+were charged, so the total reads about 47% of what it did. Before a dollar figure goes in a report,
+take it from a screen running this version.
+
+**Opened on the Mac's real database, 2026-12-17, with your go.** A backup was made first
+(`data/analysis.before-relink.db`, byte-for-byte the database before; delete it once you are
+satisfied). The one-time re-link ran: 408 final tests moved to their own letter's trim, 114
+unlinked, 209 linked; no other table changed, and the database checks sound. Every page loaded.
 
 **New on 2026-10-04 — option B and the finish pass (J8).** With TMOG open you said "this is an
 example of a finished peice of solftware", then picked B. The Overview is now a list of models
@@ -98,7 +107,7 @@ that rested on a final-test verdict has been re-derived on it (B3).
 | **E. Backlog upload** | shipped (E1) | — |
 | **F. Facelift** | steps 1 and 2 shipped; F4 follow-ups shipped | F5 "Inactive" models (+ F4's review gaps) — Claude |
 | **G. Parse fixes** | all built, reviewed and pushed (`422da7a`) | — (the back-fill is yours, optional) |
-| **K. The upgrade: yield you can trust, then new screens** | K1-K5 done 2026-12-16 (one unit rule at both stations; letters are tracks or cups; the new screens, `run_new.bat`) | James: run `run_new.bat` at work and say what is wrong or missing; dollars per failed test or per failed unit? |
+| **K. The upgrade: yield you can trust, then new screens** | K1-K5 done 2026-12-16 (one unit rule at both stations; letters are tracks or cups; the new screens, `run_new.bat`); K6 done 2026-12-17 (dollars at final test: each failed unit once) | James: run `run_new.bat` at work and say what is wrong or missing |
 | **J. Redesign and drift you can trust** | J1–J6 shipped; option B and the finish pass built, reviewed and pushed 2026-10-04 (J8) | James: look at it; the rest of J5 (Unknown + one-off names); J7 option |
 | **I. The app as an .exe for a coworker** | code, build script and steps on `main` (2026-09-30); never built — that needs Windows | James: the first build at work (I5) |
 
@@ -1140,8 +1149,8 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
       counted. The worst-models list and the export's Monthly summary read it; the summary now
       leads with units ("Units trimmed", "Units final-tested") and every file count says
       "files" — its old "Units" column was trim files.
-      **Not changed, yours to rule on:** the dollars lost at final test still count every
-      failed TEST (a unit that fails twice is charged twice).
+      The dollars lost at final test were left counting every failed TEST here; James ruled
+      them per unit on 2026-12-17 (K6).
 - [x] **K4. Every model whose yield moves** (2026-12-16; work data to 11 Dec 2026, last twelve
       months, read-only). All models: laser trim 8,418 units, 79.2% first-pass, 80.4% final.
       Final test: 86.2% of 11,861 files before; now 6,984 units, 88.3% first-pass, 88.9% final,
@@ -1209,6 +1218,30 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         time; `run_v6.bat` does not need it.
       - Not in it: the other quality logs (inspection, RMA, turnback, MRB) from the "Where the
         loss is" sample — they are spreadsheets outside the database, and nothing reads them yet.
+- [x] **K6. The dollars lost at final test: each failed unit once** (James, 2026-12-17, picked
+      "Each failed unit once"). Until now every failed final TEST was charged: a unit that failed
+      twice cost twice its price, and a unit that failed and then passed its re-test was charged
+      for the failure. Now the dollars are the unit rule's failed units (K3: a model and a unit
+      number, the last test of each kind standing) x unit price x cost ratio. One rule,
+      `core/cost_priorities.lost_at_final_test`, in all three places that show it:
+      - the new screens' Overview: the tile ("N failed units x unit price x cost ratio · M more on
+        K models with no price") and the list's "Lost at final test ($, each failed unit once)"
+        column. The dollars now follow the period buttons; they were fixed at 90 days.
+      - the classic Overview: the header's total and a model's detail ("$… · 2 units failed final
+        test"). A row that is one track or cup of a model says "counted under 7953": final test is
+        counted on the assembled unit, under the model, and charged once there.
+      - the classic Dashboard's priorities panel: "Units failed" and "% of units", ranked by
+        dollars, the models with no price after them.
+      - A backlog price written under another spelling ("2475-08") now finds its model ("2475-8").
+      - On the work data, 90 days to 11 Dec 2026: 630 failed tests over 33 names were charged
+        before; 320 failed units over 30 models are now. The total reads about 47% of what it did.
+      - Not changed: the old V5 screens' cost summary and the Excel executive summary's "Est.
+        Cost" charge laser-TRIM failures from the linearity priority list, a different figure.
+      - Held by `tests/test_lost_at_final_test.py`, and by the sweep: the classic Overview's
+        dollar check and the priorities check now hold the screens to the unit rule (made to fail
+        by charging every failed test), and a new check of the new Overview prices each half of
+        its list in turn with invented prices (`tests/test_sweep_new_screens.py`). Twelve
+        deliberate breaks of the rule, each in its own copy, are all caught.
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30
 
@@ -1352,7 +1385,8 @@ final yield at final test.
 
 **2026-12-17:** long headings on the new screens' lists take two lines, so the plant list shows
 every figure -- the dollars column included -- without a sideways scroll, down to a 1280 x 720
-window.
+window. The new screens opened on the Mac's real database (backup first; the re-link moved 408
+links). And K6: the dollars lost at final test charge each failed unit once, on every screen.
 
 **2026-10-04:** in the morning, the redesign's follow-ups: each laser charted on the Overview,
 lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6). Then option B

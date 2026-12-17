@@ -57,7 +57,7 @@ def _final_tests(db, model, when, *, passes=0, fails=0):
             for _ in range(count):
                 n = next(_serial)
                 s.add(FinalTestResult(filename=f"FT_{model}_{n}.xls", model=model,
-                                      serial=f"{model}-ft-{n}", file_date=when,
+                                      serial=str(n), file_date=when,       # a unit number: each file its own unit
                                       overall_status=StatusType[status]))
 
 
@@ -606,13 +606,14 @@ def _trims_on(db, model, when, system, *, passes=0, fails=0, errors=0, suspect_p
                                      overall_status=StatusType[status], data_quality=quality))
 
 
-def _ft(db, model, when, status, count=1):
+def _ft(db, model, when, status, count=1, unit=None):
+    """`count` final tests of `model`, each its own unit -- or, with `unit`, tests of that one unit."""
     from laser_trim_analyzer.database.models import FinalTestResult, StatusType
     with db.session() as s:
         for _ in range(count):
             n = next(_serial)
             s.add(FinalTestResult(filename=f"FT_{model}_{n}.xls", model=model,
-                                  serial=f"{model}-ft-{n}", file_date=when,
+                                  serial=str(n if unit is None else unit), file_date=when,
                                   overall_status=StatusType[status]))
 
 
@@ -621,8 +622,9 @@ def _by_model(ov):
 
 
 def test_the_money_is_final_test_fails_in_the_ninety_days_times_price_times_ratio(tmp_path):
-    """The Company trends formula -- FT fails x unit price x cost ratio -- over the Overview's OWN
-    window: the 90 calendar days ending on the newest counted trim file's day."""
+    """Failed UNITS x unit price x cost ratio (each unit once -- tests/test_lost_at_final_test.py;
+    here every file is its own unit) over the Overview's OWN window: the 90 calendar days ending
+    on the newest counted trim file's day."""
     db = _db(tmp_path)
     for m in ("PRICED", "CHEAP"):
         _trims(db, m, ANCHOR, passes=5)
@@ -717,7 +719,7 @@ def test_a_failed_money_read_is_named_and_never_reads_as_zero(tmp_path, monkeypa
     db = _db(tmp_path)
     _trims(db, "PRICED", ANCHOR, passes=5)
     _ft(db, "PRICED", ANCHOR, "FAIL", 2)
-    monkeypatch.setattr(od, "_ft_fails_by_model", _boom)
+    monkeypatch.setattr(od, "_ft_units_by_model", _boom)
     ov = od.load_overview(db, prices=PRICES)
     assert ov.failed == {od.PART_MONEY: "RuntimeError: invented crash"}
     assert ov.money_total is None
@@ -799,9 +801,9 @@ def test_the_header_line(kw, text):
 def test_the_money_words_for_one_model():
     ov = od.Overview(anchor=ANCHOR, money_total=10.0)
     assert od.money_text(ov, od.Card(model="A", reason="", money=1234.5, ft_fails=12)) == \
-        "$1,234 · 12 failed final test"
+        "$1,234 · 12 units failed final test"
     assert od.money_text(ov, od.Card(model="A", reason="", money=None, ft_fails=1)) == \
-        "no price · 1 failed final test"
+        "no price · 1 unit failed final test"
     assert od.money_text(ov, od.Card(model="A", reason="", money=0.0, ft_fails=0)) == "$0"
     assert od.money_text(ov, od.Card(model="A", reason="", money=None, ft_fails=0)) == "no price"
 
@@ -864,7 +866,7 @@ def test_the_money_check_passes_when_the_dollars_match_their_definition(tmp_path
     results = _run_money_check(_money_scratch(tmp_path))
     assert not [x for x in results if x[0] == "FAIL"], results
     passed = {n for v, n, _ in results if v == "PASS"}
-    assert any(n.startswith("overview money: each card's and row's final-test fails") for n in passed)
+    assert any(n.startswith("overview money: each card's and row's failed units") for n in passed)
     assert any(n.startswith("overview money: each card's and row's dollars") for n in passed)
     assert any(n.startswith("overview money: the header's total") for n in passed)
     assert any(n.startswith("overview money: 'without a price'") for n in passed)
@@ -880,18 +882,46 @@ def test_the_money_check_fails_when_fails_before_the_window_are_counted(tmp_path
               "od._window = lambda anchor_day: (anchor_day - od.timedelta(days=120),"
               " anchor_day - od.timedelta(days=485))")
     failed = [(n, d) for v, n, d in results if v == "FAIL"]
-    assert any("final-test fails" in n and "PRICED" in d for n, d in failed), results
+    assert any("failed units" in n and "PRICED" in d for n, d in failed), results
     _never_a_price(results)
 
 
 def test_the_money_check_fails_when_the_cost_ratio_is_ignored(tmp_path):
     results = _run_money_check(
         _money_scratch(tmp_path),
-        patch="import laser_trim_analyzer.gui.v6.overview_data as od\nod._clean_ratio = lambda r: 1.0")
+        patch="import laser_trim_analyzer.core.cost_priorities as cp\ncp.clean_ratio = lambda r: 1.0")
     failed = [(n, d) for v, n, d in results if v == "FAIL"]
     assert any("dollars" in n and "PRICED" in d and "CHEAP" in d for n, d in failed), results
     assert any("total" in n for n, d in failed), results
     _never_a_price(results)
+
+
+def test_the_money_check_fails_when_every_failed_test_is_charged(tmp_path):
+    """James, 2026-12-17: each failed unit once. One unit of PRICED failed twice: 8 failed units,
+    9 failed tests. The check passes on the app as it is, and fails when the second test is charged."""
+    def scratch(folder):
+        folder.mkdir()
+        db = _money_scratch(folder)
+        _ft(db, "PRICED", ANCHOR - timedelta(days=5), "FAIL", unit=9001)
+        _ft(db, "PRICED", ANCHOR - timedelta(days=4), "FAIL", unit=9001)
+        return db
+    results = _run_money_check(scratch(tmp_path / "as_it_is"))
+    assert not [x for x in results if x[0] == "FAIL"], results
+    assert any("21 failed units on the page (26 in all; 27 failed tests by SQL in the same days)" in d
+               for _v, _n, d in results), results           # the one unit that failed twice: 26 units, 27 tests
+    results = _run_money_check(
+        scratch(tmp_path / "per_test"),
+        patch="import laser_trim_analyzer.gui.v6.overview_data as od\n"
+              "_real = od._ft_units_by_model\n"
+              "def _per_test(db, day):\n"
+              "    units = _real(db, day)\n"
+              "    units['PRICED'] = dict(units['PRICED'], failed=units['PRICED']['failed'] + 1)\n"
+              "    return units\n"
+              "od._ft_units_by_model = _per_test")
+    failed = [(n, d) for v, n, d in results if v == "FAIL"]
+    assert any("failed units" in n and "PRICED app=9 rule=8" in d for n, d in failed), results
+    assert any("dollars" in n and "PRICED" in d for n, d in failed), results
+    assert any("total" in n for n, d in failed), results
 
 
 def test_the_money_check_fails_when_an_unpriced_model_is_not_counted(tmp_path):

@@ -1,6 +1,6 @@
 # Taking V6 to work — first-day checklist
 
-## ⚡ 2026-12-16 — the new screens, and yield per unit you can check (pull, then `run_new.bat`)
+## ⚡ 2026-12-16/17 — the new screens, yield per unit you can check, and dollars per failed unit (pull, then `run_new.bat`)
 
 1. `git pull` in `C:\dev\laser-trim-ai-system`.
 2. Double-click **`run_new.bat`**. The first time it installs one library into the `.venv` you
@@ -30,8 +30,14 @@
    unit's result is its last test, so one that passes and then fails a re-test is a failed unit.
    The card says how many did that ("46 passed, then failed a re-test" for the 90 days to
    11 Dec). The export's Monthly summary shows the same two columns without that count.
-8. One thing waits on you: the dollars lost at final test still charge every failed TEST (a unit
-   that fails twice is charged twice). Say if it should be once per unit.
+8. **The dollars lost at final test charge each failed unit once** (your ruling, 2026-12-17; also
+   in `run_v6.bat`). A unit that failed three times is charged once; one that failed and then
+   passed its re-test is not charged. The figure reads about half what it did (320 failed units
+   against 630 failed tests in the 90 days to 11 Dec). Where it shows: the new Overview's tile and
+   its "Lost at final test" column (now for the period you pick), the classic Overview's header
+   and a model's detail ("2 units failed final test"), and the classic Dashboard's priorities
+   panel ("Units failed"). A cup's or track's row says "counted under" its model. The old V5
+   screens and the Excel executive summary still show their laser-trim cost, a different figure.
 
 ## ⚡ 2026-10-04 evening — option B: the Overview as a list with its detail, a status bar, and a finish pass (pull, then look)
 

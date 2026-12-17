@@ -7,8 +7,9 @@ import customtkinter as ctk
 
 from laser_trim_analyzer.gui.v6.theme import ThemeManager
 
+# ft_fails / ft_fail_rate count UNITS, each once (core/cost_priorities; James, 2026-12-17).
 _COLS = [("model", "Model"), ("dollar_impact", "$ lost / window"),
-         ("ft_fails", "FT fails"), ("ft_fail_rate", "FT fail %"),
+         ("ft_fails", "Units failed"), ("ft_fail_rate", "% of units"),
          ("price", "Unit price")]
 
 
@@ -34,8 +35,9 @@ class PrioritiesPanel(ctk.CTkFrame):
                      font=t.font(t.SIZE_HEADING, "bold"), text_color=t.TEXT_PRIMARY,
                      anchor="w").pack(side="top", fill="x", pady=(0, t.SPACE_XS))
         ctk.CTkLabel(self, text=(
-            "$ lost = final-test failures × unit price × cost ratio, in the window — final "
-            "test is the most expensive place to lose a unit. Models with no loaded price "
+            "$ lost = units that failed final test × unit price × cost ratio, in the window "
+            "— each unit once, however many times it was tested. Final test is the most "
+            "expensive place to lose a unit. Models with no loaded price "
             "show counts only (add prices in Settings → Backlog). Click a model for the "
             "reason and evidence."),
             font=t.font(t.SIZE_CAPTION), text_color=t.TEXT_SECONDARY, anchor="w",

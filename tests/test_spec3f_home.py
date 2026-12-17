@@ -383,7 +383,7 @@ def test_the_detail_of_a_card(make_app, monkeypatch):
         "Units, last 90 days": "412",
         "Lasers": "Laser 1 (LTS), Laser 2 (DLTS)",
         "Signal": metric_label("untrimmed_resistance"),
-        "$ lost at final test, 90 days": "$1,234 · 12 failed final test",
+        "$ lost at final test, 90 days": "$1,234 · 12 units failed final test",
         "Newest file": "18 Mar 2026"}
     assert d.open_link.cget("text") == "Open full page ›"
 
@@ -415,7 +415,7 @@ def test_a_final_test_card_and_an_unpriced_model_say_so_in_the_detail(make_app, 
     facts = page._detail.shown_facts()
     assert facts["Units, last 90 days"] == "25 · final test"
     assert facts["Lasers"] == "none in the last 90 days"
-    assert facts["$ lost at final test, 90 days"] == "no price · 3 failed final test"
+    assert facts["$ lost at final test, 90 days"] == "no price · 3 units failed final test"
     assert page._detail.was.cget("text") == "new"
     assert page._detail.chart_caption.cget("text").startswith("Final-test pass % by month")
     assert page._detail.chart.color == page.theme.CHART_REFERENCE

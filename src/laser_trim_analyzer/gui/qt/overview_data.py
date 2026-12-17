@@ -2,8 +2,9 @@
 
 Nothing here is a rule of its own. Units and yields at both stations are core/yield_stats (the one
 unit rule: a lettered track or cup is counted under its model, a unit passes final test only when
-every test it needs passes). The dollars are the V6 Overview's own figure (gui/v6/overview_data),
-which counts every failed final TEST in its 90 days -- the label says so wherever it is shown.
+every test it needs passes). The dollars are core/cost_priorities.lost_at_final_test: each failed
+UNIT once (James, 2026-12-17), over the page's own period -- so a row's dollars are its own
+"Units failed at final test" x the model's price x the cost ratio, and can be checked by hand.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from sqlalchemy import text
 
 from laser_trim_analyzer.core import yield_stats as ys
 from laser_trim_analyzer.core.activity import trusted_until
+from laser_trim_analyzer.core.cost_priorities import charge
 from laser_trim_analyzer.core.model_names import HAND_TRIM_MODELS
 from laser_trim_analyzer.gui.qt.model_data import (Col, Sheet, _n, finding_worth, newest_trim_day,
                                                        period_cutoff)
@@ -22,7 +24,7 @@ from laser_trim_analyzer.gui.qt.model_data import (Col, Sheet, _n, finding_worth
 logger = logging.getLogger(__name__)
 
 PERIODS = (("30 days", 30), ("90 days", 90), ("12 months", 365), ("All", None))
-MONEY_DAYS = 90                         # the window the V6 Overview's dollars are worked out over
+MONEY_COLUMN = "Lost at final test ($, each failed unit once)"
 
 
 def _none(big="—", small="") -> dict:
@@ -42,6 +44,8 @@ class OverviewData:
         self.failed: Dict[str, str] = {}
         self.tiles: Dict[str, dict] = {k: _none(small="could not be worked out") for k in ("trim", "ft", "sm", "money")}
         self.money_by_model: Dict[str, Optional[float]] = {}
+        self.lost: Optional[dict] = None         # cost_priorities.charge's answer, for the sweep
+        self._ft_by_model: Optional[dict] = None
         self.sheet = Sheet("models", "Model by model", [], [])
         for name, step in (("laser trim", self._trim), ("final test", self._ft), ("smoothness", self._sm),
                            ("dollars at final test", lambda: self._money(prices, cost_ratio)),
@@ -113,32 +117,36 @@ class OverviewData:
                                 "small": f"{_n(n, 'test')} · {judged - (ok or 0):,} failed",
                                 "lost": judged - (ok or 0)}
 
+    def _ft_units(self) -> dict:
+        """The period's final-tested units, model by model (one read, for the dollars and the list)."""
+        if self._ft_by_model is None:
+            self._ft_by_model = ys.ft_units_by_model(self.db, self.cutoff)
+        return self._ft_by_model
+
     def _money(self, prices, cost_ratio) -> None:
-        from laser_trim_analyzer.gui.v6.overview_data import load_overview
-        ov = load_overview(self.db, prices=prices, cost_ratio=cost_ratio, now=self.now)
-        for row in list(ov.cards) + list(ov.others):
-            self.money_by_model[ys.model_of(row.model)] = (
-                (self.money_by_model.get(ys.model_of(row.model)) or 0.0) + row.money
-                if row.money is not None else self.money_by_model.get(ys.model_of(row.model)))
-        what = f"last {MONEY_DAYS} days · every failed final test × unit price × cost ratio"
-        if ov.no_prices:
+        lost = self.lost = charge(self._ft_units(), prices, cost_ratio)
+        self.money_by_model = {m: v["dollars"] for m, v in lost["models"].items()}
+        if lost["no_prices"]:
             self.tiles["money"] = _none(small="no unit prices loaded: add the backlog in the classic screens' Settings")
-        elif ov.money_total is None:
-            self.tiles["money"] = _none(small="could not be worked out")
-        else:
-            small = what + (f" · {_n(ov.unpriced, 'model')} that failed with no price" if ov.unpriced else "")
-            self.tiles["money"] = {"big": f"${ov.money_total:,.0f}", "unit": "", "word": "lost", "small": small}
+            return
+        # The units the total charges, then the ones it cannot: together, the final-test card's
+        # own "failed" count.
+        small = f"{_n(lost['priced_failed_units'], 'failed unit')} × unit price × cost ratio"
+        more = lost["failed_units"] - lost["priced_failed_units"]
+        if more:
+            small += f" · {more:,} more on {_n(lost['unpriced'], 'model')} with no price"
+        self.tiles["money"] = {"big": f"${lost['total']:,.0f}", "unit": "", "word": "lost", "small": small}
 
     # ---- model by model ----------------------------------------------------------------------
     def _models(self) -> None:
         ranked, _total = ys.worst_models_by_yield(self.db, self.cutoff, min_units=1, limit=1_000_000)
         trim = {r["model"]: r for r in ranked}
-        ft = ys.ft_units_by_model(self.db, self.cutoff)
+        ft = self._ft_units()
         cols = [Col("Model"), Col("Units trimmed", "int"), Col("Trim first-pass yield %", "pct"),
                 Col("Trim final yield %", "pct"), Col("Units final-tested", "int"),
                 Col("Final test first-pass yield %", "pct"), Col("Final test final yield %", "pct"),
                 Col("Units failed at final test", "int"),
-                Col(f"Lost at final test, {MONEY_DAYS} days ($, every failed test)", "num", 0),
+                Col(MONEY_COLUMN, "num", 0),
                 Col("Stored under"), Col("Note")]
         rows: List[list] = []
         for model in sorted(set(trim) | set(ft)):

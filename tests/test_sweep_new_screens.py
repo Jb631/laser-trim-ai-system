@@ -84,8 +84,12 @@ def test_the_checks_pass_on_screens_that_show_the_rules(tmp_path):
     # final test, 90 days: units 1-4, 6 and 7 -- five passed the first time, four in the end, and the
     # page says which way that went: two passed and then failed a re-test (one failed and then passed)
     assert "final test: line says 2; rule 2; first-pass minus final = 1 unit(s)" in said, results
-    # 4 plant checks x 2 windows, 5 checks x 3 models, the shape of every list
-    assert len([n for v, n, _d in results if v == "PASS"]) == 24, results
+    # the dollars (invented prices): 6607's two failed units are charged once each, never its three
+    # failed tests in the 90 days; priced in one half, named as unpriced in the other
+    assert ("half 1: 2 priced, the tile charges 2 failed units and names 0 more, the list 2 and 0; rows "
+            "that differ []; half 2: 1 priced, the tile charges 0 failed units and names 2 more") in said, results
+    # 5 plant checks x 2 windows, 5 checks x 3 models, the shape of every list
+    assert len([n for v, n, _d in results if v == "PASS"]) == 26, results
 
 
 def test_the_check_fails_when_the_units_that_passed_and_then_failed_are_left_unsaid(tmp_path):
@@ -196,3 +200,51 @@ def test_a_row_of_the_wrong_width_is_caught(tmp_path):
         "    self.sheets['units'].rows[0].append('extra')\n"
         "md.ModelData._load_units = _ragged\n"))
     assert any("one cell per column heading" in n for n in _failed(results)), results
+
+
+# ---- the dollars lost at final test: each failed unit once (James, 2026-12-17) ----------------------
+
+def _dollars_failed(results):
+    return [n for n in _failed(results) if "dollars lost at final test" in n]
+
+
+def test_the_dollars_check_fails_when_every_failed_test_is_charged(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = od.charge\n"
+        "od.charge = lambda units, p, r: _real({m: dict(u, failed=u['failed'] + 1 if u['failed'] else 0)"
+        " for m, u in units.items()}, p, r)\n"))
+    assert len(_dollars_failed(results)) == 2, results           # the 90 days and the whole record
+
+
+def test_the_dollars_check_fails_when_the_cost_ratio_is_ignored(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = od.charge\n"
+        "od.charge = lambda units, p, r: _real(units, p, 1.0)\n"))
+    assert len(_dollars_failed(results)) == 2, results
+
+
+def test_the_dollars_check_fails_when_the_units_with_no_price_go_unsaid(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = od.charge\n"
+        "def _quiet(units, p, r):\n"
+        "    lost = _real(units, p, r)\n"
+        "    lost['failed_units'] = lost['priced_failed_units']\n"
+        "    return lost\n"
+        "od.charge = _quiet\n"))
+    assert len(_dollars_failed(results)) == 2, results
+    assert any("half 2: 1 priced, the tile charges 0 failed units and names 0 more, the list 0 and 2" in d
+               for _v, _n, d in results), results
+
+
+def test_the_dollars_check_fails_when_a_model_with_no_price_reads_as_nothing_lost(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = od.charge\n"
+        "def _zero(units, p, r):\n"
+        "    lost = _real(units, p, r)\n"
+        "    for v in lost['models'].values():\n"
+        "        if v['dollars'] is None:\n"
+        "            v['dollars'] = 0.0\n"
+        "    return lost\n"
+        "od.charge = _zero\n"))
+    assert len(_dollars_failed(results)) == 2, results
+    assert any("rows that differ ['6607']" in d for _v, _n, d in results), results
