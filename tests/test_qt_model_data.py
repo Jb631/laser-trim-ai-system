@@ -86,6 +86,49 @@ def test_the_trim_tile_is_the_apps_unit_yield_and_says_what_it_left_out(tmp_path
     assert "2 units" in tile["small"] and "first-pass 50.0%" in tile["small"] and "1 re-trimmed" in tile["small"]
 
 
+def test_a_first_pass_figure_above_the_final_one_says_how_many_units_did_it(tmp_path):
+    """A unit that passes and then fails a re-test is a failed unit, so first-pass can sit ABOVE
+    final yield -- which reads as a mistake unless the line under the figure counts those units
+    (the work data, 90 days to 11 Dec 2026: final test first-pass 87.1%, final 86.2%)."""
+    from laser_trim_analyzer.core.yield_stats import compute_ft_unit_yield, compute_unit_yield, fell_back_note
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    db = _db(tmp_path)
+    _track(db, _trim(db, "6607", 1, "PASS", at="8-00 AM"))
+    _track(db, _trim(db, "6607", 1, "FAIL", at="9-00 AM"), lin_pass=False)     # passed, cut again, failed
+    _track(db, _trim(db, "6607", 2, "PASS"))
+    _track(db, _trim(db, "6607", 3, "FAIL"), lin_pass=False)                    # failed outright: not one of them
+    _ft(db, "6607", 1, "PASS")
+    _ft(db, "6607", 1, "FAIL", when=DAY + timedelta(days=1))                    # passed, tested again, failed
+    _ft(db, "6607", 2, "PASS")
+    _ft(db, "6607", 3, "FAIL")                                                  # failed outright: not one of them
+    u, f = compute_unit_yield(db, None, model="6607"), compute_ft_unit_yield(db, None, model="6607")
+    rates = lambda y: (round(y["first_pass_yield"], 1), round(y["final_yield"], 1), y["passed_then_failed_units"])
+    assert rates(u) == (66.7, 33.3, 1) == rates(f), (u, f)       # three units: two pass first, one in the end
+    tiles = _page(db, "6607").tiles(None)
+    assert "1 passed, then failed a re-trim" in tiles["trim"]["small"], tiles["trim"]["small"]
+    assert "1 passed, then failed a re-test" in tiles["ft"]["small"], tiles["ft"]["small"]
+    plant = OverviewData(db, days=90, now=NOW)
+    assert not plant.failed, plant.failed
+    assert "1 passed, then failed a re-trim" in plant.tiles["trim"]["small"], plant.tiles["trim"]["small"]
+    assert "1 passed, then failed a re-test" in plant.tiles["ft"]["small"], plant.tiles["ft"]["small"]
+    assert fell_back_note({"passed_then_failed_units": 1234}, "re-trim") == "1,234 passed, then failed a re-trim"
+    assert fell_back_note({"passed_then_failed_units": 0}, "re-test") == "" == fell_back_note(None, "re-test")
+
+
+def test_a_unit_its_re_test_rescued_is_not_one_that_passed_and_then_failed(tmp_path):
+    from laser_trim_analyzer.core.yield_stats import compute_ft_unit_yield, compute_unit_yield
+    db = _db(tmp_path)
+    _track(db, _trim(db, "6607", 3, "FAIL", at="8-00 AM"), lin_pass=False)
+    _track(db, _trim(db, "6607", 3, "PASS", at="9-00 AM"))                      # failed, cut again, passed
+    _ft(db, "6607", 3, "FAIL")
+    _ft(db, "6607", 3, "PASS", when=DAY + timedelta(hours=2))                   # failed, tested again, passed
+    u, f = compute_unit_yield(db, None, model="6607"), compute_ft_unit_yield(db, None, model="6607")
+    assert (u["first_pass_yield"], u["final_yield"], u["passed_then_failed_units"]) == (0.0, 100.0, 0)
+    assert (f["first_pass_yield"], f["final_yield"], f["passed_then_failed_units"]) == (0.0, 100.0, 0)
+    tiles = _page(db, "6607").tiles(None)
+    assert "then failed" not in tiles["trim"]["small"] and "then failed" not in tiles["ft"]["small"], tiles
+
+
 def _units_that_count(sheet):
     unit, counts = sheet.col("Unit"), sheet.counts_col
     return {r[unit] for r in sheet.rows if r[counts] == "yes"}

@@ -1285,6 +1285,28 @@ def _leading_count(text_, word):
     return int(m.group(1).replace(",", "")) if m else None
 
 
+def _fell_back_said(text_):
+    """The units a station's line says passed and then failed a re-trim or a re-test: 0 when it
+    names none."""
+    m = re.search(r"(?:^|· )([\d,]+) passed, then failed a re-(?:trim|test)\b", text_ or "")
+    return int(m.group(1).replace(",", "")) if m else 0
+
+
+def _fell_back_ok(tile, rule):
+    """(ok, detail) for one station's line. It names exactly the units the rule says passed their
+    first attempts and failed a later one -- and never FEWER than first-pass exceeds final by
+    (first-pass minus final = those units minus the ones a later attempt rescued), which is worked
+    out from the two yields alone, so the line is not only compared with the count that made it.
+    A station with no unit has nothing to say."""
+    if not rule.get("gradeable_units"):
+        return True, "no units"
+    said = _fell_back_said((tile or {}).get("small"))
+    gap = round((rule["first_pass_yield"] - rule["final_yield"]) * rule["gradeable_units"] / 100.0)
+    return (said == rule.get("passed_then_failed_units") and said >= gap,
+            f"line says {said}; rule {rule.get('passed_then_failed_units')}; "
+            f"first-pass minus final = {gap} unit(s)")
+
+
 def check_new_screens_on_database(db, raw) -> None:
     """The new screens (gui/qt, TRACKER K5, 2026-12-16) show the app's rules, and every figure
     opens to its rows:
@@ -1297,11 +1319,16 @@ def check_new_screens_on_database(db, raw) -> None:
         every trim row SQL has; the units behind its trim figure are the distinct "Unit" of the
         list's own rows marked "Counts in yield: yes", and both are this file's own SQL count;
         its month-by-month units add up to the same number at both stations;
+      * a first-pass figure above the final one is never left unexplained: at both stations, on
+        the plant page and on a model's, the line under the figure says how many units passed and
+        then failed a re-trim / re-test -- the rule's count, and at least the units first-pass
+        exceeds final by;
       * every list has one cell per column heading, and every finding on file is on the findings
         list under a model the findings name.
     Made to FAIL first (tests/test_sweep_new_screens.py): first-pass shown as final, a model
     dropped from the list, a unit keyed apart from the rule, a suspect file counted, a month lost,
-    a part that failed to load. Nothing to compare is a WARN, never a PASS."""
+    a part that failed to load, the units that passed and then failed left unsaid or counted as
+    none. Nothing to compare is a WARN, never a PASS."""
     from laser_trim_analyzer.core.yield_stats import (
         compute_ft_unit_yield, compute_unit_yield)
     from laser_trim_analyzer.gui.qt.model_data import ModelData
@@ -1346,6 +1373,11 @@ def check_new_screens_on_database(db, raw) -> None:
                   f"page {ft.get('big')}% of {said} units, {said_failed} failed; rule final "
                   f"{f['final_yield']:.1f}% of {f['gradeable_units']}, {f['failed_units']} failed; the "
                   f"list adds up to {total('Units final-tested')} and {total('Units failed at final test')}")
+        if u["gradeable_units"] or f["gradeable_units"]:
+            (ok_t, said_t), (ok_f, said_f) = _fell_back_ok(ov.tiles.get("trim"), u), _fell_back_ok(ov.tiles.get("ft"), f)
+            check(f"new screens: the plant page says how many units passed and then failed a later "
+                  f"attempt, so a first-pass figure above the final one is explained ({label})",
+                  ok_t and ok_f, f"laser trim: {said_t} | final test: {said_f}")
 
     # ---- a model's page: the busiest, the tracks cut together, the busiest stored as cups
     by_name = raw.execute("SELECT model, COUNT(*) FROM analysis_results WHERE model IS NOT NULL "
@@ -1402,6 +1434,11 @@ def check_new_screens_on_database(db, raw) -> None:
                   add("Units trimmed") == own and add("Units final-tested") == f_all["gradeable_units"],
                   f"months add up to {add('Units trimmed')} trimmed (figure {own}) and "
                   f"{add('Units final-tested')} final-tested (rule {f_all['gradeable_units']})")
+        tiles = md.tiles(None)
+        (ok_t, said_t), (ok_f, said_f) = (_fell_back_ok(tiles.get("trim"), compute_unit_yield(db, None, model=md.model)),
+                                          _fell_back_ok(tiles.get("ft"), compute_ft_unit_yield(db, None, model=md.model)))
+        check(f"new screens: {model}'s page says how many units passed and then failed a later attempt",
+              ok_t and ok_f, f"laser trim: {said_t} | final test: {said_f}")
 
     # ---- the findings list, and the shape of every list
     found = db.get_process_findings()

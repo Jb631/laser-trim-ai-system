@@ -26,6 +26,10 @@
    stations; 8508's four tracks are one unit; a final-tested unit passes only when every kind of
    test it needs passes. The models that move are listed in `TRACKER.md` under K4. The model
    export's Monthly summary now leads with units.
+   **First-pass can be higher than final yield at final test, and it is not a mistake:** a
+   unit's result is its last test, so one that passes and then fails a re-test is a failed unit.
+   The card says how many did that ("46 passed, then failed a re-test" for the 90 days to
+   11 Dec). The export's Monthly summary shows the same two columns without that count.
 8. One thing waits on you: the dollars lost at final test still charge every failed TEST (a unit
    that fails twice is charged twice). Say if it should be once per unit.
 

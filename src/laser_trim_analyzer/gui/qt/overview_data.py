@@ -68,6 +68,9 @@ class OverviewData:
             return
         bits = [_n(u["gradeable_units"], "unit"), f"first-pass {u['first_pass_yield']:.1f}%",
                 f"{u['rework_units']:,} re-trimmed"]
+        back = ys.fell_back_note(u, "re-trim")           # why first-pass can sit above final
+        if back:
+            bits.append(back)
         left = ys.left_out_note(u)
         if left:
             bits.append(left)
@@ -84,6 +87,9 @@ class OverviewData:
             return
         bits = [_n(f["gradeable_units"], "unit"), f"first-pass {f['first_pass_yield']:.1f}%",
                 f"{f['retested_units']:,} re-tested", f"{f['failed_units']:,} failed"]
+        back = ys.fell_back_note(f, "re-test")
+        if back:
+            bits.insert(3, back)                         # beside "re-tested", before "failed"
         if f["no_shop_number_files"]:
             bits.append(f"{_n(f['no_shop_number_files'], 'file')} with no unit number left out")
         if f["future_dated_files"]:

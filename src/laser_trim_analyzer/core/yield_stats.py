@@ -297,6 +297,18 @@ def left_out_note(u: Optional[dict]) -> str:
     return (" and ".join(parts) + " left out") if parts else ""
 
 
+def fell_back_note(u: Optional[dict], later: str) -> str:
+    """The units that passed and then failed a later attempt, in words -- "" when there are none.
+
+    A unit's result is its LAST attempt, so one that passes and is then cut or tested again and
+    fails is a failed unit: first-pass yield can sit ABOVE final yield (work data, 90 days to
+    11 Dec 2026: final test first-pass 87.1%, final 86.2% -- 46 units passed and then failed a
+    re-test, 25 failed and then passed). Unsaid, that reads as a mistake. `later` is the screen's
+    own word for the second attempt: "re-trim" or "re-test"."""
+    n = int((u or {}).get("passed_then_failed_units") or 0)
+    return f"{n:,} passed, then failed a {later}" if n else ""
+
+
 def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = None) -> dict:
     """UNIT-basis yield: first-pass, final, and rework -- the numbers the attempt-basis yield
     hides (QA audit, 2026-07-13). Units, sections and which files count: _unit_attempts.
@@ -305,6 +317,7 @@ def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = No
     * final_yield:      all sections' LAST attempts linearity-accepted.
     * attempts_per_section: 1.00 = first-time-right (immune to dual-element inflation).
     * rework_units: units where ANY section needed >1 attempt.
+    * passed_then_failed_units: accepted on every first attempt, not on every last (fell_back_note).
     * suspect_files / future_dated_files / no_unit_id_rows: files in the window left out.
     * counted_model / parts: what `model` was counted as (see _trim_names) -- "8508" with
       ["A", "B", "C", "D"] when asked for "8508-A"; None and [] for the whole fleet.
@@ -315,7 +328,7 @@ def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = No
     if model is not None:
         counted, _family, parts = _trim_names(db, model)
     by_unit, left_out, _names = _unit_attempts(db, model=model, cutoff=cutoff)
-    units = gradeable = first_ok = final_ok = rework = 0
+    units = gradeable = first_ok = final_ok = rework = fell_back = 0
     attempts_total = sections_total = 0
     for sections in by_unit.values():
         if cutoff is not None and _first_seen(sections) < cutoff:
@@ -330,6 +343,7 @@ def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = No
         rework += o["reworked"]
         first_ok += o["first_ok"]
         final_ok += o["final_ok"]
+        fell_back += o["first_ok"] and not o["final_ok"]
     return {
         "units": units,
         "gradeable_units": gradeable,
@@ -337,6 +351,7 @@ def compute_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] = No
         "final_yield": (final_ok / gradeable * 100.0) if gradeable else None,
         "attempts_per_section": (attempts_total / sections_total) if sections_total else None,
         "rework_units": rework,
+        "passed_then_failed_units": fell_back,
         "no_unit_id_rows": left_out["no_unit_id"],
         "suspect_files": left_out["suspect"],
         "future_dated_files": left_out["future_dated"],
@@ -571,13 +586,14 @@ def compute_ft_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] =
     * final_yield:      the LAST test of every kind was accepted.
     * tests_per_section: 1.00 = no re-tests.  * retested_units: any kind tested more than once.
     * failed_units: units whose last tests did not all pass.
+    * passed_then_failed_units: passed every first test, not every last one (fell_back_note).
     * no_shop_number_files / future_dated_files / no_date_files: files in the window left out.
     * counted_model: what `model` was counted as (its lettered parts and spellings under it).
     Cohort = units whose first test falls in the window. Yields in %, None with no units.
     """
     counted = model_of(model) if model is not None else None
     units, left_out = _ft_unit_tests(db, model=model, cutoff=cutoff)
-    n = gradeable = first_ok = final_ok = retested = tests_total = sections_total = 0
+    n = gradeable = first_ok = final_ok = retested = fell_back = tests_total = sections_total = 0
     for sections in units.values():
         if cutoff is not None and _first_seen(sections) < cutoff:
             continue
@@ -591,6 +607,7 @@ def compute_ft_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] =
         retested += o["reworked"]
         first_ok += o["first_ok"]
         final_ok += o["final_ok"]
+        fell_back += o["first_ok"] and not o["final_ok"]
     return {
         "units": n,
         "gradeable_units": gradeable,
@@ -598,6 +615,7 @@ def compute_ft_unit_yield(db, cutoff: Optional[datetime], model: Optional[str] =
         "final_yield": (final_ok / gradeable * 100.0) if gradeable else None,
         "tests_per_section": (tests_total / sections_total) if sections_total else None,
         "retested_units": retested,
+        "passed_then_failed_units": fell_back,
         "failed_units": gradeable - final_ok,
         "no_shop_number_files": left_out["no_shop_number"],
         "future_dated_files": left_out["future_dated"],

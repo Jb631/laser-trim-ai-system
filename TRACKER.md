@@ -30,6 +30,15 @@ is. `run_v6.bat` still opens the screens you know; nothing was taken from them. 
 pull, run `run_new.bat` once (it installs the screens' library, about 85 MB, the first time), and
 say what is wrong or missing. Steps: `BRING_TO_WORK.md`, 2026-12-16.
 
+**Know this before a number goes in a report:** at final test, first-pass yield can sit ABOVE
+final yield. It is not a mistake. A unit's result is its LAST test, and passed units are tested
+again all the time (470 re-tests in the last 90 days followed a pass, most the same day) -- so a
+unit that passes and then fails a re-test is a failed unit. Last 90 days to 11 Dec 2026: 87.1%
+first-pass, 86.2% final, because 46 units passed and then failed a re-test (27 of them 8232-1)
+and only 25 failed and then passed. The cards on the new screens now say it under the figure
+("46 passed, then failed a re-test"), at laser trim too. If a re-test after a pass should NOT
+overrule the pass, say so -- that would be a change to the rule, not a fix.
+
 **Yours to rule on, from K3:** the dollars lost at final test still count every failed TEST, so a
 unit that fails twice is charged twice. Say if it should be once per unit.
 
@@ -1168,6 +1177,18 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         thresholds, the backlog upload (unit prices), database clean-up and Fix Missing Tracks,
         the company trend chart and yield by laser. They are used a few times a year; say if any
         of them belongs on the new screens.
+      - **A first-pass figure above the final one says why.** Under the laser-trim and final-test
+        figures, on the plant page and on a model's: "N passed, then failed a re-trim / re-test"
+        (`yield_stats.fell_back_note`; both yields now return `passed_then_failed_units`). The
+        sweep fails if the line names a different number than the rule, or fewer units than
+        first-pass exceeds final by.
+      - **Checked on the Mac, not on Windows.** The pushed commit, exported fresh and started
+        through the app's own entry point on a copy of the work database with the work settings:
+        the window is up in about 10 seconds (opening the database included), every page loads,
+        it exits cleanly. The new-screen and unit-rule tests also pass on Python 3.11 (the Mac
+        runs 3.14; work runs 3.12 or newer), every source file parses on 3.11 and 3.12, and both
+        Qt packages have Windows builds on the package index for Python 3.10-3.15. What nobody
+        has done yet: run `run_new.bat` on the work machine.
       - **Every figure opens to its rows.** The unit list has "Counts in yield" (yes, or why not)
         and "Unit" (name · shop number · day — the yield's own key, `yield_stats.trim_unit_key`).
         On the work data the distinct units of the rows that count equal the trim figure for all
@@ -1318,6 +1339,9 @@ The same day, K2-K4: a letter ending a model name is a track or a cup of its mod
 link to their own letter's trim; final-test yield is per unit; the export leads with units.
 And K5, the new screens (`run_new.bat`): Overview, Model, Findings, Process, Settings in the dark
 look, on the same unit rule; the classic screens and the coworker's .exe are unchanged.
+Then, from running the pushed commit end to end on a copy of the work data: the new screens say
+how many units passed and then failed a re-trim or re-test, which is why first-pass can sit above
+final yield at final test.
 
 **2026-10-04:** in the morning, the redesign's follow-ups: each laser charted on the Overview,
 lime / teal / purple lasers, the Mac scroll step, dead Settings code removed (H6). Then option B

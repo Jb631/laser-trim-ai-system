@@ -39,6 +39,9 @@ def _scratch(tmp_path):
     _ft(db, "6607", 4, "FAIL", when=NOW - timedelta(days=20))
     _ft(db, "6607", 4, "PASS", when=NOW - timedelta(days=13))      # re-tested: one unit, passes in the end
     _ft(db, "6607", 5, "FAIL", when=NOW - timedelta(days=150))
+    for shop in (6, 7):                                     # passed, tested again the next day, failed
+        _ft(db, "6607", shop, "PASS", when=NOW - timedelta(days=20))
+        _ft(db, "6607", shop, "FAIL", when=NOW - timedelta(days=19))
     return db
 
 
@@ -78,8 +81,40 @@ def test_the_checks_pass_on_screens_that_show_the_rules(tmp_path):
     assert "figure says 2 units; distinct units of the list's rows marked yes 2; this file's SQL 2" in said, results   # 8508
     # the plant: 12 units (8 + 8508's 2 + the 2 cups); 8 pass in the end (5 + 2 + 1), 7 the first time
     assert "rule final 66.7% (first pass 58.3%) of 12; the list's models add up to 12" in said, results
-    # 3 plant checks x 2 windows, 4 checks x 3 models, the shape of every list
-    assert len([n for v, n, _d in results if v == "PASS"]) == 19, results
+    # final test, 90 days: units 1-4, 6 and 7 -- five passed the first time, four in the end, and the
+    # page says which way that went: two passed and then failed a re-test (one failed and then passed)
+    assert "final test: line says 2; rule 2; first-pass minus final = 1 unit(s)" in said, results
+    # 4 plant checks x 2 windows, 5 checks x 3 models, the shape of every list
+    assert len([n for v, n, _d in results if v == "PASS"]) == 24, results
+
+
+def test_the_check_fails_when_the_units_that_passed_and_then_failed_are_left_unsaid(tmp_path):
+    results = _run(_scratch(tmp_path), patch="ys.fell_back_note = lambda u, later: ''\n")
+    failed = [n for n in _failed(results) if "passed and then failed" in n]
+    assert len(failed) == 3, results                        # the plant page twice, and 6607's own page
+    assert any("final test: line says 0; rule 2" in d for _v, _n, d in results), results
+
+
+def test_the_check_fails_when_the_line_names_more_units_than_the_rule_counts(tmp_path):
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = ys.fell_back_note\n"
+        "ys.fell_back_note = lambda u, later: _real(dict(u, passed_then_failed_units=u['passed_then_failed_units'] + 5), later)\n"))
+    failed = [n for n in _failed(results) if "passed and then failed" in n]
+    assert len(failed) == 5, results                        # every page checked: the plant twice, three models
+    assert any("final test: line says 7; rule 2" in d for _v, _n, d in results), results
+
+
+def test_the_check_fails_when_fewer_units_are_named_than_first_pass_exceeds_final_by(tmp_path):
+    """The count on the line is not only compared with the function that made it: a first-pass
+    figure above the final one needs at least that many units named."""
+    results = _run(_scratch(tmp_path), patch=(
+        "_real = ys.compute_ft_unit_yield\n"
+        "def _none_fell_back(db, cutoff, model=None):\n"
+        "    return dict(_real(db, cutoff, model=model), passed_then_failed_units=0)\n"
+        "ys.compute_ft_unit_yield = _none_fell_back\n"))
+    failed = [n for n in _failed(results) if "passed and then failed" in n]
+    assert len(failed) == 3, results
+    assert any("final test: line says 0; rule 0; first-pass minus final = 1 unit(s)" in d for _v, _n, d in results), results
 
 
 def test_the_plant_check_fails_when_first_pass_is_shown_as_the_final_yield(tmp_path):
