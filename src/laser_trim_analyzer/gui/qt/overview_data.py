@@ -39,6 +39,44 @@ DRIFT_STATE = {1: "On watch", 2: "Drifting", 3: "Out of control"}      # ml/drif
 DRIFT_HOW = {"step_change": "a step change", "slow_drift": "a slow drift"}   # ml/drift_types.AlertType
 
 
+TREND_FEW_UNITS = 10       # a month with fewer units is drawn faint: one unit moves its yield a lot
+
+
+def month_trends(sheet: Sheet) -> List[dict]:
+    """The chart over Month by month -- V6's company trend and its mini trends, carried over on the
+    unit rule (2026-12-17): one panel per station (every laser together, each laser, final test),
+    each month's final yield and its units, OLDEST first. Read from the list's own cells, so the chart
+    can never disagree with the list. A station with nothing in any month gets no panel."""
+    if not sheet.cols:
+        return []
+    titles = [c.title for c in sheet.cols]
+    panels = [("Laser trim, all lasers", "Units trimmed, all lasers", "Trim final yield %, all lasers")]
+    for t in titles:                                       # each laser: "<laser> units" + "<laser> final yield %"
+        name = t[:-len(" final yield %")] if t.endswith(" final yield %") else None
+        if name and f"{name} units" in titles and name not in ("Trim", "Final test"):
+            panels.append((name, f"{name} units", t))
+    panels.append(("Final test", "Units final-tested", "Final test final yield %"))
+    month = sheet.col("Month")
+    out = []
+    for title, units, pct in panels:
+        if units not in titles or pct not in titles:
+            continue
+        iu, ip = sheet.col(units), sheet.col(pct)
+        points = [(r[month], r[ip], r[iu]) for r in reversed(sheet.rows)]
+        if any(v is not None for _m, v, _u in points):
+            out.append({"title": title, "points": points})
+    return out
+
+
+def trend_tip(title: str, point) -> str:
+    """What one bar of the month chart is, in words (its hover text)."""
+    month, pct, units = point
+    if pct is None or not units:
+        return f"{title}, {month}: no units this month"
+    few = f" — fewer than {TREND_FEW_UNITS}, so one unit moves it a lot" if units < TREND_FEW_UNITS else ""
+    return f"{title}, {month}: {pct:.1f}% final yield of {_n(units, 'unit')}{few}"
+
+
 def drift_level(metric: str, value) -> str:
     """A drift watch level in its own unit: a fail rate as a percentage (drift_types), a resistance in
     ohms, a resistance change as a percentage, an angle in degrees, the rest to four figures."""
@@ -86,6 +124,7 @@ class OverviewData:
         self._logs: Optional[dict] = None
         self.views: Dict[str, Sheet] = {key: Sheet(key, title, [], []) for key, title in VIEWS}
         self.drift_note = "The drift watch could not be read"   # which empty an empty Drift watch is
+        self.month_trends: List[dict] = []                       # the chart over Month by month
         for name, step in (("laser trim", self._trim), ("final test", self._ft), ("smoothness", self._sm),
                            ("dollars at final test", lambda: self._money(prices, cost_ratio)),
                            ("model by model", self._models), ("station by station", self._line),
@@ -334,6 +373,7 @@ class OverviewData:
             row += [f["units"] if f else None, pct(f, "final_ok")]
             rows.append(row)
         self.views["months"] = Sheet("months", "Month by month", cols, rows)
+        self.month_trends = month_trends(self.views["months"])
 
     # ---- the drift watch -----------------------------------------------------------------------
     def _drift(self) -> None:

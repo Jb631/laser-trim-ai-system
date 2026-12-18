@@ -1400,6 +1400,44 @@ def check_drift_watch_on_database(db, raw) -> None:
           note.startswith(said), f"{trained:,} trained rows; the line: {note!r}")
 
 
+def check_month_chart_on_database(db, raw=None) -> None:
+    """Overview ▸ Month by month's chart (2026-12-17; V6's company trend and mini trends, on the unit
+    rule): for the 90 days and the whole record, every station the list has a figure for gets a
+    panel -- each laser, all lasers together, final test -- and every bar is that station's cell in
+    the list for its month, oldest on the left; a month with no units is a gap, never a 0% bar. Worked
+    out here from the list's headings, not by the app's own reading of them. Made to FAIL first
+    (tests/test_sweep_new_screens.py): a laser's panel dropped, the months put newest first."""
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    for days, label in ((90, "90 days"), (None, "whole record")):
+        ov = OverviewData(db, days=days)
+        if "month by month" in ov.failed:
+            check(f"month chart: the list behind it was worked out ({label})", False, ov.failed["month by month"])
+            continue
+        sheet = ov.views["months"]
+        if not sheet.rows:
+            warn(f"month chart: no month on this copy ({label}) -- checked on nothing")
+            continue
+        heads = [c.title for c in sheet.cols]
+        want = {}
+        for i, h in enumerate(heads):
+            if "final yield %" in h:                        # each laser, all lasers together, final test
+                station = {"Trim final yield %, all lasers": "Laser trim, all lasers",
+                           "Final test final yield %": "Final test"}.get(h, h[:-len(" final yield %")])
+                units = {"Laser trim, all lasers": "Units trimmed, all lasers",
+                         "Final test": "Units final-tested"}.get(station, f"{station} units")
+                bars = [(r[0], r[i], r[heads.index(units)]) for r in sheet.rows[::-1]]
+                if any(v is not None for _m, v, _u in bars):
+                    want[station] = bars
+        h = {i: d for i, d in ((p["title"], p["points"]) for p in ov.month_trends)}
+        zero_bars = [(t, m) for t, pts in h.items() for m, v, u in pts if v == 0 and not u]
+        check(f"month chart: a panel for every station with a figure, every bar its month's cell in the list ({label})",
+              h == want and not zero_bars,
+              f"{len(sheet.rows):,} months; stations in the list: {list(want)}; panels drawn: {list(h)}"
+              + (f"; first panel that differs: {next(t for t in want if h.get(t) != want[t])}"
+                 if any(h.get(t) != want[t] for t in want) else "")
+              + (f"; 0% bars on months with no units: {zero_bars[:3]}" if zero_bars else ""))
+
+
 CHART_PDF_ROWS = 8        # rows of each chart list the sweep writes through Charts to PDF
 
 
@@ -5354,6 +5392,9 @@ def main() -> int:
     # ---- the plant summary workbook: the Overview's own figures, read back (2026-12-17)
     with _guard("summary workbook: the Overview in Excel"):
         check_summary_workbook_on_database(db, raw)
+    # ---- Overview ▸ Month by month's chart: each station's final yield, a bar a month (12-17)
+    with _guard("month chart: the Overview's chart over Month by month"):
+        check_month_chart_on_database(db, raw)
     # ---- Model ▸ Charts to PDF: many units' charts as one file, none dropped silently (12-17)
     with _guard("charts to PDF: a model's Units and Final test lists as one PDF"):
         check_charts_pdf_on_database(db, raw)
@@ -6530,6 +6571,7 @@ ON_DATABASE = {"new-screens": check_new_screens_on_database,
                "lot-limits": check_lot_limits_on_database,
                "drift-watch": check_drift_watch_on_database,
                "charts-pdf": check_charts_pdf_on_database,
+               "month-chart": check_month_chart_on_database,
                "quality-lines": check_quality_lines_on_database,
                "inactive": check_inactive_models_on_database}
 

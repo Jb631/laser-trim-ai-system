@@ -32,8 +32,10 @@ packaging stayed in the code. They are gone.
    same chart as double-clicking the row. Pick nothing and it takes every row the list shows (up to
    500; narrow it with the search or a lot dot first). A row with nothing to draw is named, with
    why, on the file's last page.
-9. What did not come across from V6, in case you miss one: its company trend chart (Overview ▸
-   Month by month instead). Say if you want it back.
+9. **Overview ▸ Month by month** now has a chart over the list: each laser's, all lasers', and
+   final test's final yield, a bar a month, oldest on the left (V6's company trend, but counting
+   units, not files). A faint bar is a month with fewer than 10 units; a tick is a month with none.
+   Hover a bar for its figures; click it to find its row. Try the All period too.
 
 ## ⚡ 2026-12-17 evening — one app, and your quality logs in it (pull, then `run_new.bat`)
 

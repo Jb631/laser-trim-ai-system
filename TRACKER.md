@@ -16,7 +16,8 @@ and the new screens had dropped. **New: Overview ▸ Export summary** -- the fou
 lists for the period on screen, as an Excel workbook, the same numbers as the screen (it replaces
 V5's "Export Summary"). **New: Overview ▸ Drift watch** -- the models the drift watch flags now, in
 words. **New: Charts to PDF** on a model's Units and Final test lists -- the rows you pick, a page
-each, in one PDF. What did not come across is listed under K8.
+each, in one PDF. **New: a chart over Overview ▸ Month by month** -- each laser's and final test's
+yield, a bar a month (V6's company trend, now counting units).
 
 **New on 2026-12-16 — section K, the upgrade.** You said "i reply on this app for yeild data and
 after tonight im concerned my data im using for reports is not correct", then set the goal:
@@ -1364,7 +1365,7 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         held by the new-screens check. Its glosses now pin the app's own decoder lines -- each made
         to fail first. `chart_qa_render_all.py` renders what the app draws: a unit's chart through
         the unit window's own function (held to it by `tests/test_finish_pass_pages.py`) and every
-        page off-screen. `--only` names: `new-screens`, `summary`, `lot-limits`, `drift-watch`, `charts-pdf`, `quality-lines`, `inactive`, `config`.
+        page off-screen. `--only` names: `new-screens`, `summary`, `lot-limits`, `drift-watch`, `charts-pdf`, `month-chart`, `quality-lines`, `inactive`, `config`.
       - [x] The plant summary workbook, on the unit rule: **Overview ▸ Export summary** writes the
         four figures for the period on screen (with the words under each) and the Overview's three
         lists -- model by model, station by station, month by month -- cell for cell, numbers as
@@ -1424,8 +1425,15 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         pick. Sweep `--only charts-pdf` holds the pages to the sweeps on file by SQL, on real rows of
         every kind (drawn, a track with no sweep, a final test with no track, a failed file); the
         QA render writes one and saves its last page -- each made to fail first.
-      - Not carried over, say if you want either back: V6's company trend chart and mini trends (the
-        new screens show yield by month and a lot chart per measurement instead).
+      - [x] **Overview ▸ Month by month's chart**: V6's company trend chart and its mini trends, on
+        the unit rule -- a panel a station (every laser together, each laser, final test), a bar a
+        month of final yield, oldest left, one 0-100% scale; the newest month solid, a month under
+        10 units faint, a month with none a tick, never a 0% bar; hover a bar for its words, click it
+        for its row. Drawn from the list's own cells (`overview_data.month_trends`), so it cannot
+        disagree with the list; the list moves below it. V6 counted FILES; this counts units. Sweep
+        `--only month-chart` (90 days and the whole record, 208 months on the 11 Dec copy); the QA
+        render draws the whole record -- each made to fail first. Every V6 feature is now carried
+        over or deliberately retired (V5's file-counted exec workbook and Trends PDFs, told 12-17).
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30 — RETIRED 2026-12-17
 

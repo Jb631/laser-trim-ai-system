@@ -590,3 +590,29 @@ def test_a_words_cell_shows_in_full_on_hover_and_a_figure_does_not_need_to(qapp)
     assert g.data(g.index(0, 1), Qt.ToolTipRole) is None
     g2 = Grid(Sheet("x", "x", [Col("Counted from")], [[None]]))
     assert g2.data(g2.index(0, 0), Qt.ToolTipRole) is None
+
+
+def test_month_by_month_draws_each_stations_yield_over_the_list_and_a_bar_finds_its_row(win, qapp):
+    """V6's company trend chart and its mini trends, on the unit rule: a panel a station over the
+    Month by month list, the list pushed down below it -- never under it -- and only on that list."""
+    page = win.pages["overview"]
+    page.clicked("view", 0)
+    page.repaint()
+    assert not any(k == "month" for _r, k, _a in page.hits)
+    normal_top = page.table.geometry().top()
+    page.clicked("view", 2)
+    page.repaint()
+    bars = [(r, a) for r, k, a in page.hits if k == "month"]
+    months = len(page.data.views["months"].rows)
+    assert len(bars) == months * len(page.data.month_trends) and months >= 1
+    lowest = max(r.bottom() for r, _a in bars) * page.zoom()
+    assert page.table.geometry().top() > lowest > normal_top
+    label, tip = bars[-1][1]
+    assert label == "May 2026" and tip.startswith("Final test, May 2026")
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    at = bars[-1][0].center() * page.zoom()
+    QTest.mouseClick(page, Qt.LeftButton, Qt.NoModifier, QPoint(int(at.x()), int(at.y())))
+    assert page.search.text() == "May 2026" and len(page.grid.view) == 1
+    page.clicked("view", 1)
+    assert page.table.geometry().top() == normal_top

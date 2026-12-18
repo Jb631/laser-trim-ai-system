@@ -176,3 +176,43 @@ def test_the_month_list_starts_at_midnight_on_the_first_day_of_its_year(db):
     rows = {r[0]: r for r in OverviewData(db, days=90, now=D(2026, 6, 2)).views["months"].rows}
     assert "Jun 2025 (from 2 Jun)" in rows and rows["Jun 2025 (from 2 Jun)"][1] == 1, sorted(rows)
     assert OverviewData(db, days=365, now=D(2026, 6, 2)).cutoff == D(2025, 6, 2)
+
+
+# ---- the chart over Month by month (2026-12-17): V6's company trend and its mini trends, carried over
+
+def test_the_month_chart_draws_the_month_lists_own_cells(db):
+    """One panel per station -- every laser together, each laser, final test -- each month's final
+    yield and its units, oldest first, read from the list itself: the chart cannot disagree with it."""
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    d = OverviewData(db, days=None, now=NOW)
+    sheet = d.views["months"]
+    panels = {p["title"]: p["points"] for p in d.month_trends}
+    assert list(panels) == ["Laser trim, all lasers", "Laser 1 (LTS)", "Laser 2 (DLTS)", "Final test"]
+    for title, units, pct in (("Laser trim, all lasers", "Units trimmed, all lasers", "Trim final yield %, all lasers"),
+                              ("Laser 1 (LTS)", "Laser 1 (LTS) units", "Laser 1 (LTS) final yield %"),
+                              ("Final test", "Units final-tested", "Final test final yield %")):
+        want = [(r[0], r[sheet.col(pct)], r[sheet.col(units)]) for r in reversed(sheet.rows)]
+        assert panels[title] == want, title
+    assert panels["Laser 2 (DLTS)"] == [("Apr 2026", 75.0, 4), ("May 2026 (to 13 May)", None, None)]
+
+
+def test_a_station_with_nothing_in_any_month_gets_no_panel():
+    from laser_trim_analyzer.gui.qt.model_data import Col, Sheet
+    from laser_trim_analyzer.gui.qt.overview_data import month_trends
+    sheet = Sheet("months", "Month by month",
+                  [Col("Month"), Col("Units trimmed, all lasers", "int"), Col("Trim final yield %, all lasers", "pct"),
+                   Col("Laser 9 units", "int"), Col("Laser 9 final yield %", "pct"),
+                   Col("Units final-tested", "int"), Col("Final test final yield %", "pct")],
+                  [["Feb 2026", 5, 80.0, None, None, None, None], ["Jan 2026", 4, 50.0, None, None, None, None]])
+    assert month_trends(sheet) == [{"title": "Laser trim, all lasers",
+                                    "points": [("Jan 2026", 50.0, 4), ("Feb 2026", 80.0, 5)]}]
+    assert month_trends(Sheet("months", "Month by month", [], [])) == []
+
+
+def test_a_bar_says_what_it_is_in_words():
+    from laser_trim_analyzer.gui.qt.overview_data import trend_tip
+    assert trend_tip("Laser 1 (LTS)", ("May 2026 (to 13 May)", 200 / 3, 3)) == (
+        "Laser 1 (LTS), May 2026 (to 13 May): 66.7% final yield of 3 units — fewer than 10, so one unit moves it a lot")
+    assert trend_tip("Final test", ("Apr 2026", 91.25, 1200)) == "Final test, Apr 2026: 91.2% final yield of 1,200 units"
+    assert trend_tip("Laser 2 (DLTS)", ("May 2026", None, None)) == "Laser 2 (DLTS), May 2026: no units this month"

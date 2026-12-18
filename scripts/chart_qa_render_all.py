@@ -257,6 +257,14 @@ def render_pages(db, db_path: Path, out: Path, manifest: list) -> list:
     for i, (key, title) in enumerate(OVERVIEW_VIEWS):
         overview.clicked("view", i)
         grab(f"page_overview_{key}.png", f"Overview, {title}: tiles, then the list's own rows")
+    # The month chart over the whole record: every month on file, a bar each, still readable.
+    from laser_trim_analyzer.gui.qt.overview_data import PERIODS
+    overview.clicked("view", [k for k, _t in OVERVIEW_VIEWS].index("months"))
+    overview.clicked("period", [d for _n, d in PERIODS].index(None))
+    if not _settle(app, lambda: overview.data is not None and overview.data.days is None):
+        raise AssertionError("the Overview's whole record did not load in ten minutes")
+    grab("page_overview_months_all.png", "Overview, Month by month, the whole record: the chart's bars "
+         "for every month on file, the list below it")
 
     model = win.pages["model"]
     wanted = {key: i for i, (_t, key) in enumerate(MODEL_VIEWS)}

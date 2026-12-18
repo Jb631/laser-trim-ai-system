@@ -502,3 +502,47 @@ def test_the_charts_pdf_check_fails_when_a_row_with_a_sweep_gets_no_chart(tmp_pa
              "    return _real(db, rec, track_id)\n"
              "uc.unit_figure = _blank\n")
     assert any("every other row named" in n for n in _failed(_run_charts(_charts_db(tmp_path), patch)))
+
+
+# ---- Overview ▸ Month by month's chart (2026-12-17)
+
+def _month_db(tmp_path):
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    from test_overview_line import _seed
+    db = DatabaseManager(tmp_path / "months.db")
+    _seed(db)                                            # April on laser 2, May on laser 1, final test in May
+    return db
+
+
+def _run_months(db, patch=""):
+    db.close()
+    code = (
+        "import laser_trim_analyzer.database.manager as _m, laser_trim_analyzer.database as _d\n"
+        f"_db = _m.DatabaseManager(r'{db.database_path}'); _m._db_manager = _db; _d._db_manager = _db\n"
+        "import laser_trim_analyzer.gui.qt.overview_data as od\n"
+        f"{patch}\n"
+        "sweep.check_month_chart_on_database(_db)\n")
+    r, results = _run_code(code)
+    assert r.returncode == 0 and results is not None, r.stdout[-3000:] + r.stderr[-3000:]
+    return results
+
+
+def test_the_month_chart_check_passes_on_the_apps_own_chart(tmp_path):
+    results = _run_months(_month_db(tmp_path))
+    assert not _failed(results), results
+    passed = [d for v, _n, d in results if v == "PASS"]
+    assert len(passed) == 2 and all("panels drawn: ['Laser trim, all lasers', 'Laser 1 (LTS)', 'Laser 2 (DLTS)', "
+                                    "'Final test']" in d for d in passed), results
+    assert not [n for v, n, _d in results if v == "WARN"], results    # the list reaches back a year either way
+
+
+def test_the_month_chart_check_fails_when_a_lasers_panel_is_dropped(tmp_path):
+    patch = ("_real = od.month_trends\n"
+             "od.month_trends = lambda sheet: [p for p in _real(sheet) if p['title'] != 'Laser 1 (LTS)']\n")
+    assert any("a panel for every station" in n for n in _failed(_run_months(_month_db(tmp_path), patch)))
+
+
+def test_the_month_chart_check_fails_when_the_months_run_newest_first(tmp_path):
+    patch = ("_real = od.month_trends\n"
+             "od.month_trends = lambda sheet: [dict(p, points=p['points'][::-1]) for p in _real(sheet)]\n")
+    assert any("a panel for every station" in n for n in _failed(_run_months(_month_db(tmp_path), patch)))

@@ -2,21 +2,22 @@
 
 Both are a few headline figures over a list, and a row that names a model opens it. The figures
 are `OverviewData`'s (gui/qt/overview_data.py): units at both stations by the one unit rule. The
-plant's list can be had three ways: model by model, station by station along the line (the
-quality logs beside trim and final test), and month by month on each laser.
+plant's list can be had four ways: model by model, station by station along the line (the
+quality logs beside trim and final test), month by month on each laser -- with each station's final
+yield charted a bar a month over it -- and the models the drift watch flags now.
 """
 from __future__ import annotations
 
 from typing import Optional
 
-from PySide6 import QtWidgets
-from PySide6.QtCore import QRectF, Qt
+from PySide6 import QtGui, QtWidgets
+from PySide6.QtCore import QPointF, QRectF, Qt
 
 from laser_trim_analyzer.gui.qt import theme
 from laser_trim_analyzer.gui.qt.grid import Grid, make_table, show_grid
 from laser_trim_analyzer.gui.qt.model_data import Sheet
-from laser_trim_analyzer.gui.qt.overview_data import PERIODS, VIEWS, OverviewData
-from laser_trim_analyzer.gui.qt.theme import DIM, FAINT, TEXT, WARN, T, card
+from laser_trim_analyzer.gui.qt.overview_data import PERIODS, TREND_FEW_UNITS, VIEWS, OverviewData, trend_tip
+from laser_trim_analyzer.gui.qt.theme import ACCENT, DIM, FAINT, LINE, TEXT, WARN, C, T, card
 
 M = 28
 STATIONS = (("trim", "LASER TRIM"), ("ft", "FINAL TEST"), ("sm", "OUTPUT SMOOTHNESS"), ("money", "LOST AT FINAL TEST"))
@@ -109,6 +110,7 @@ class OverviewPage(ListPage):
     list_top = 262
     find_hint = "Find a model…"
     export_label = "Export summary"                      # the four figures and the lists, in Excel
+    CHART_H = 214                                        # the month chart, over the Month by month list
 
     def __init__(self, host, parent=None):
         super().__init__(host, parent)
@@ -124,6 +126,76 @@ class OverviewPage(ListPage):
     def set_message(self, text: str) -> None:
         self.message = text
         self.update()
+
+    def charted(self) -> bool:
+        """Whether the month chart is drawn: on Month by month, when a station has a month to show."""
+        return VIEWS[self.view][0] == "months" and self.data is not None and bool(self.data.month_trends)
+
+    def place(self) -> None:
+        super().place()
+        if self.charted():                               # the list moves down below the chart, never under it
+            W, H = self.logical()
+            top = self.list_top + 66 + self.CHART_H
+            self.table.setGeometry(self.box(M + 10, top, W - 2 * M - 20, H - top - 44 - 12))
+
+    def month_chart(self, p, r) -> None:
+        """V6's company trend and its mini trends, on the unit rule (2026-12-17): a panel a station,
+        a bar a month, oldest on the left, one 0-100% scale for all of them. The newest month is solid,
+        a month with fewer than TREND_FEW_UNITS units faint, a month with none a tick, never a zero.
+        Hover a bar for its figures; click it to find its row in the list."""
+        panels = self.data.month_trends
+        T(p, QRectF(r.left(), r.top(), r.width(), 16),
+          f"Final yield by month — a bar a month, oldest on the left, one 0–100% scale · faint: fewer than "
+          f"{TREND_FEW_UNITS} units that month · hover a bar for its figures, click it for its row", 11, FAINT)
+        gap = 22
+        pw = (r.width() - gap * (len(panels) - 1)) / len(panels)
+        for i, panel in enumerate(panels):
+            self.trend_panel(p, QRectF(r.left() + i * (pw + gap), r.top() + 26, pw, r.height() - 26), panel)
+
+    def trend_panel(self, p, pr, panel) -> None:
+        title, pts = panel["title"], panel["points"]
+        T(p, QRectF(pr.left(), pr.top(), pr.width(), 14), title.upper(), 10.5, DIM, medium=True, track=1.4)
+        last = next(((m, v, u) for m, v, u in reversed(pts) if v is not None and u), None)
+        if last:
+            bw = T(p, QRectF(pr.left(), pr.top() + 16, 140, 30), f"{last[1]:.1f}%", 22, TEXT, medium=True, elide=False)
+            T(p, QRectF(pr.left() + bw + 8, pr.top() + 25, pr.width() - bw - 8, 18), "final yield", 11.5, DIM)
+            T(p, QRectF(pr.left(), pr.top() + 46, pr.width(), 14), f"{last[0]} · {last[2]:,} units", 10.5, DIM)
+        area = QRectF(pr.left() + 30, pr.top() + 68, pr.width() - 30, pr.height() - 68 - 16)
+        for v in (50, 100):                              # the shared scale, said on every panel
+            y = area.bottom() - area.height() * v / 100
+            p.setPen(QtGui.QPen(C(LINE), 1))
+            p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
+            T(p, QRectF(pr.left(), y - 6, 26, 12), f"{v}%", 9, FAINT, align=(Qt.AlignRight, Qt.AlignVCenter))
+        n = len(pts)
+        slot = area.width() / n
+        bw = max(1.5, min(slot * 0.72, 22.0))
+        p.setPen(Qt.NoPen)
+        for k, pt in enumerate(pts):
+            month, pct, units = pt
+            sx = area.left() + k * slot
+            bx = sx + (slot - bw) / 2
+            if pct is None or not units:                 # a month with none: a tick, not a zero bar
+                p.setBrush(C(FAINT, 90))
+                p.drawRoundedRect(QRectF(bx, area.bottom() - 2, bw, 2), 1, 1)
+            else:
+                h = max(2.0, area.height() * pct / 100)
+                alpha = 60 if units < TREND_FEW_UNITS else (255 if k == n - 1 else 150)
+                p.setBrush(C(ACCENT, alpha))
+                p.drawRoundedRect(QRectF(bx, area.bottom() - h, bw, h), 2, 2)
+            self.hits.append((QRectF(sx, area.top(), slot, area.height()), "month",
+                              (month.split(" (")[0], trend_tip(title, pt))))
+        T(p, QRectF(area.left(), area.bottom() + 3, 90, 12), pts[0][0].split(" (")[0], 9.5, FAINT)
+        if n > 1:
+            T(p, QRectF(area.right() - 90, area.bottom() + 3, 90, 12), pts[-1][0].split(" (")[0], 9.5, FAINT,
+              align=(Qt.AlignRight, Qt.AlignVCenter))
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)
+        hit = self.hit_at(e.position() / self.zoom())
+        if hit and hit[0] == "month":
+            QtWidgets.QToolTip.showText(e.globalPosition().toPoint(), hit[1][1], self)
+        else:
+            QtWidgets.QToolTip.hideText()
 
     def paint(self, p, W, H) -> None:
         d = self.data
@@ -150,6 +222,8 @@ class OverviewPage(ListPage):
         if VIEWS[self.view][0] == "drift" and d is not None:
             hint = f"{d.drift_note} · {hint}"            # which empty an empty list is, always said
         self.list_head(p, W, H, VIEWS[self.view][1], hint, views=[t for _k, t in VIEWS], view=self.view)
+        if self.charted():
+            self.month_chart(p, QRectF(M + 18, self.list_top + 70, W - 2 * M - 36, self.CHART_H - 12))
         if d is not None and d.failed:
             T(p, QRectF(M, H - 30, W - 2 * M, 18), "Could not be worked out, so it is missing here, not zero: "
               + "; ".join(f"{k} ({v})" for k, v in d.failed.items()), 12, WARN, medium=True)
@@ -166,6 +240,8 @@ class OverviewPage(ListPage):
             self.update()
         elif kind == "export" and self.data is not None:
             self.host.export_summary(self.data)
+        elif kind == "month":                            # a bar of the month chart: its row in the list
+            self.search.setText(arg[0])
         else:
             super().clicked(kind, arg)
 
