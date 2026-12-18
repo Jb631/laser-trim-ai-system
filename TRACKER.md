@@ -1401,10 +1401,12 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         a recent lot outside limits that the inflated band hid. Sweep: `--only lot-limits` works
         the limits out again on the busiest five models -- 25 of their 38 charts fail on the old
         code; made to fail first (`tests/test_sweep_new_screens.py`).
+      - [x] A file that failed to read says why on the Units list: "no: failed to read — <reason>",
+        the file's own reason, else (rows stored before that column) its track's warning or anomaly.
+        Sweep: the model with the most such files, against SQL -- made to fail first.
       - Not carried over, say if you want any back: V6's drift tab, SPC lot chart, company trend
         chart and mini trends (the new screens show yield by month and a chart per measurement
-        instead); the Model page's "PDF of many units" (one unit's chart saves on its own); and the
-        Units list does not show a failed file's reason (it says "no: failed to read").
+        instead); the Model page's "PDF of many units" (one unit's chart saves on its own).
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30 — RETIRED 2026-12-17
 

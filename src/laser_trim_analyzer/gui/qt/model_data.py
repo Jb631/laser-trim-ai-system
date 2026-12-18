@@ -334,15 +334,17 @@ class ModelData:
                 " t.resistance_change_percent, t.measured_electrical_angle, t.trim_pass_count,"
                 " t.composite_trim_risk_score, t.sigma_pass, t.linearity_pass, t.sigma_threshold,"
                 " t.linearity_spec, t.linearity_fail_points, t.optimal_offset, t.trim_improvement_percent,"
-                " a.filename, a.data_quality, a.file_path, a.unit_id, a.model "
+                " a.filename, a.data_quality, a.file_path, a.unit_id, a.model,"
+                " COALESCE(NULLIF(TRIM(a.error_reason), ''), NULLIF(TRIM(t.linearity_spec_warning), ''),"
+                " NULLIF(TRIM(t.anomaly_reason), '')) "
                 "FROM analysis_results a LEFT JOIN track_results t ON t.analysis_id = a.id "
                 "WHERE a.model IN :names ORDER BY a.file_date DESC, a.id DESC", names=self.trim_names):
             d, status = when(r[2]), r[3]
             failed = status in FAILED
             if d is not None and d > self.horizon:
                 counts = "no: dated in the future"
-            elif failed:
-                counts = "no: failed to read"
+            elif failed:      # and why, when the database knows (the older rows: their track's words)
+                counts = "no: failed to read" + (f" — {r[28]}" if r[28] else "")
             elif r[24] == "suspect":
                 counts = "no: suspect reading"
             elif status == "UNTRIMMED":

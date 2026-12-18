@@ -29,6 +29,11 @@ def _scratch(tmp_path):
     _trim(db, "6607", 2, "PASS", at="10-00 AM", day=TRIM_DAY - timedelta(days=18) + timedelta(hours=2))   # cut again: passes
     _trim(db, "6607", 77, "PASS", day=TRIM_DAY)             # marked suspect below: a row, never a unit
     _trim(db, "6607", 78, "UNTRIMMED", day=TRIM_DAY)        # never cut: a row, never a unit
+    bad = _trim(db, "6607", 79, "ERROR", day=TRIM_DAY)      # failed to read: a row that says why
+    from laser_trim_analyzer.database.models import AnalysisResult as DBAR
+    with db.session() as s:
+        s.query(DBAR).filter(DBAR.id == bad).update({"error_reason": "no Lin Error sheet in the workbook"})
+        s.commit()
     for shop in (11, 12):                                   # 8508: four tracks, one unit
         for i, letter in enumerate("ABCD"):
             _trim(db, f"8508-{letter}", shop, "PASS", at=f"{8 + i}-00 AM", day=TRIM_DAY)
@@ -75,9 +80,11 @@ def test_the_checks_pass_on_screens_that_show_the_rules(tmp_path):
     warned = [n for v, n, _d in results if v == "WARN"]
     assert len(warned) == 1 and "no finding on this copy" in warned[0], results    # nothing else went unchecked
     said = " ".join(d for _v, _n, d in results)
-    # 6607: 8 units (unit 2 cut twice), 5 pass in the end, 4 the first time; the suspect and the uncut are rows only
+    # 6607: 8 units (unit 2 cut twice), 5 pass in the end, 4 the first time; the suspect, the uncut and
+    # the file that failed to read are rows only
     assert "figure says 8 units; distinct units of the list's rows marked yes 8; this file's SQL 8" in said, results
-    assert "list 11, SQL 11" in said, results
+    assert "list 12, SQL 12" in said, results
+    assert "1 failed rows (1 with a reason on file), 1 say it" in said, results
     assert "figure says 2 units; distinct units of the list's rows marked yes 2; this file's SQL 2" in said, results   # 8508
     # the plant: 12 units (8 + 8508's 2 + the 2 cups); 8 pass in the end (5 + 2 + 1), 7 the first time
     assert "rule final 66.7% (first pass 58.3%) of 12; the list's models add up to 12" in said, results
@@ -89,7 +96,7 @@ def test_the_checks_pass_on_screens_that_show_the_rules(tmp_path):
     assert ("half 1: 2 priced, the tile charges 2 failed units and names 0 more, the list 2 and 0; rows "
             "that differ []; half 2: 1 priced, the tile charges 0 failed units and names 2 more") in said, results
     # 5 plant checks x 2 windows, 5 checks x 3 models, the shape of every list
-    assert len([n for v, n, _d in results if v == "PASS"]) == 26, results
+    assert len([n for v, n, _d in results if v == "PASS"]) == 27, results   # 26 + a failed file says why (12-17)
 
 
 def test_the_check_fails_when_the_units_that_passed_and_then_failed_are_left_unsaid(tmp_path):
@@ -364,3 +371,15 @@ def test_the_lot_limit_check_fails_when_the_tail_is_peeled_off(tmp_path):
              "spc._in_family = _again\n")
     assert not _failed(_run_lots(_lots_db(tmp_path / "once", high_lot=True)))
     assert any("trimmed resistance" in n for n in _failed(_run_lots(_lots_db(tmp_path, high_lot=True), patch)))
+
+
+def test_the_new_screens_check_fails_when_a_failed_file_does_not_say_why(tmp_path):
+    patch = ("_real = md.ModelData._load_units\n"
+             "def _bare(self):\n"
+             "    _real(self)\n"
+             "    sh = self.sheets['units']\n"
+             "    for r in sh.rows:\n"
+             "        if str(r[sh.counts_col]).startswith('no: failed to read'):\n"
+             "            r[sh.counts_col] = 'no: failed to read'\n"
+             "md.ModelData._load_units = _bare\n")
+    assert any("says why" in n for n in _failed(_run(_scratch(tmp_path), patch)))

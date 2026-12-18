@@ -251,6 +251,27 @@ def test_readings_of_a_file_that_failed_to_read_or_is_suspect_are_not_measuremen
     assert failed_row[units.col("Trimmed resistance")] is None      # never the 999.999 marker
 
 
+def test_a_file_that_failed_to_read_says_why_on_the_unit_list(tmp_path):
+    """"no: failed to read" alone hid the reason the database holds (a failure is named, never
+    just counted). The file's own reason first; files stored before that column existed are
+    explained by their track's warning or anomaly, as the processed-files views do. Invented."""
+    from laser_trim_analyzer.database.models import AnalysisResult as DBAR, TrackResult as DBTR
+    db = _db(tmp_path)
+    own = _trim(db, "6607", 4, "ERROR")
+    _track(db, own, r=999.999)
+    old = _trim(db, "6607", 5, "ERROR")
+    _track(db, old, r=999.999)
+    with db.session() as s:
+        s.query(DBAR).filter(DBAR.id == own).update({"error_reason": "no Lin Error sheet in the workbook"})
+        s.query(DBAR).filter(DBAR.id == old).update({"error_reason": "  "})        # blank: not a reason
+        s.query(DBTR).filter(DBTR.analysis_id == old).update({"linearity_spec_warning": "spec column holds text"})
+        s.commit()
+    units = _page(db, "6607").sheets["units"]
+    counts = {r[units.col("Serial")]: r[units.col("Counts in yield")] for r in units.rows}
+    assert counts == {"4": "no: failed to read — no Lin Error sheet in the workbook",
+                      "5": "no: failed to read — spec column holds text"}
+
+
 def test_a_period_ends_on_the_newest_files_day(tmp_path):
     from laser_trim_analyzer.gui.qt.model_data import period_cutoff
     assert period_cutoff(datetime(2026, 5, 5, 14, 30), 30) == datetime(2026, 4, 6)

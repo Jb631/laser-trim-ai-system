@@ -1164,6 +1164,7 @@ def check_new_screens_on_database(db, raw) -> None:
     none. Nothing to compare is a WARN, never a PASS."""
     from laser_trim_analyzer.core.yield_stats import (
         compute_ft_unit_yield, compute_unit_yield)
+    from laser_trim_analyzer.core.model_stats import failed_processing_statuses
     from laser_trim_analyzer.gui.qt.model_data import ModelData
     from laser_trim_analyzer.gui.qt.overview_data import OverviewData, findings_sheet
     horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
@@ -1314,6 +1315,41 @@ def check_new_screens_on_database(db, raw) -> None:
                                           _fell_back_ok(tiles.get("ft"), compute_ft_unit_yield(db, None, model=md.model)))
         check(f"new screens: {model}'s page says how many units passed and then failed a later attempt",
               ok_t and ok_f, f"laser trim: {said_t} | final test: {said_f}")
+
+    # ---- a file that failed to read says WHY on its model's unit list (2026-12-17): the model with
+    # the most such files; its reason from SQL (the file's own, else its track's words, as the
+    # processed-files views explain the rows stored before error_reason existed)
+    bad = tuple(s.name for s in failed_processing_statuses())
+    qb = ",".join("?" * len(bad))
+    worst = raw.execute(f"SELECT model FROM analysis_results WHERE overall_status IN ({qb}) AND model IS NOT NULL "
+                        "AND model != '' GROUP BY model ORDER BY COUNT(*) DESC, model LIMIT 1", bad).fetchone()
+    if worst is None:
+        warn("new screens: no file that failed to read on this copy -- its reason on the unit list is "
+             "checked on nothing")
+    else:
+        md = ModelData(db, worst[0])
+        units = md.sheets.get("units")
+        names = tuple(md.trim_names)
+        why = {(aid, trk): reason for aid, trk, reason in raw.execute(
+            "SELECT a.id, t.track_id, COALESCE(NULLIF(TRIM(a.error_reason), ''), "
+            "NULLIF(TRIM(t.linearity_spec_warning), ''), NULLIF(TRIM(t.anomaly_reason), '')) "
+            "FROM analysis_results a LEFT JOIN track_results t ON t.analysis_id = a.id "
+            f"WHERE a.model IN ({','.join('?' * len(names))}) AND a.overall_status IN ({qb})", names + bad)}
+        rows = [] if units is None else [
+            (r[units.counts_col], why[(units.record[id(r)]["analysis_id"], units.record[id(r)]["track_id"])])
+            for r in units.rows
+            if (units.record[id(r)]["analysis_id"], units.record[id(r)]["track_id"]) in why
+            and r[units.counts_col] != "no: dated in the future"]
+        told = [c for c, reason in rows if c == "no: failed to read" + (f" — {reason}" if reason else "")]
+        with_reason = sum(1 for _c, reason in rows if reason)
+        if rows and not with_reason:
+            warn(f"new screens: none of {md.model}'s {len(rows)} files that failed to read has a reason "
+                 "on file -- the reason on the unit list is checked on nothing")
+        else:
+            check(f"new screens: every file of {md.model} that failed to read says why on its unit list",
+                  bool(rows) and len(told) == len(rows),
+                  f"{len(rows)} failed rows ({with_reason} with a reason on file), {len(told)} say it; "
+                  f"first that does not: {next((c for c, reason in rows if c not in told), None)!r:.120}")
 
     # ---- the findings list, and the shape of every list
     found = db.get_process_findings()
