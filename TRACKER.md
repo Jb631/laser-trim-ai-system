@@ -15,7 +15,8 @@ and opens the app. The new unit window prints why no offset rescues a failing un
 and the new screens had dropped. **New: Overview ▸ Export summary** -- the four figures and the
 lists for the period on screen, as an Excel workbook, the same numbers as the screen (it replaces
 V5's "Export Summary"). **New: Overview ▸ Drift watch** -- the models the drift watch flags now, in
-words. What did not come across is listed under K8.
+words. **New: Charts to PDF** on a model's Units and Final test lists -- the rows you pick, a page
+each, in one PDF. What did not come across is listed under K8.
 
 **New on 2026-12-16 — section K, the upgrade.** You said "i reply on this app for yeild data and
 after tonight im concerned my data im using for reports is not correct", then set the goal:
@@ -1363,7 +1364,7 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         held by the new-screens check. Its glosses now pin the app's own decoder lines -- each made
         to fail first. `chart_qa_render_all.py` renders what the app draws: a unit's chart through
         the unit window's own function (held to it by `tests/test_finish_pass_pages.py`) and every
-        page off-screen. `--only` names: `new-screens`, `summary`, `lot-limits`, `drift-watch`, `quality-lines`, `inactive`, `config`.
+        page off-screen. `--only` names: `new-screens`, `summary`, `lot-limits`, `drift-watch`, `charts-pdf`, `quality-lines`, `inactive`, `config`.
       - [x] The plant summary workbook, on the unit rule: **Overview ▸ Export summary** writes the
         four figures for the period on screen (with the words under each) and the Overview's three
         lists -- model by model, station by station, month by month -- cell for cell, numbers as
@@ -1414,9 +1415,17 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         a sheet, with that line on the Summary sheet. 17 models on the 11 Dec copy; 0.1 s. Sweep
         `--only drift-watch` (the watch's own answer, SQL for "trained") and the summary check's
         drift line -- each made to fail first.
-      - Not carried over, say if you want any back: V6's company trend chart and mini trends (the
-        new screens show yield by month and a lot chart per measurement instead); the Model page's
-        "PDF of many units" (one unit's chart saves on its own).
+      - [x] **Model ▸ Units / Final test ▸ Charts to PDF**: the rows picked in the list, else every
+        row it shows, as one PDF, a page each -- V6's "Export charts (PDF)" (you, 2026-07-14: "pick a
+        subset, and PDF not image"), which the new screens had dropped. Each page is the unit
+        window's own drawing (`unit_chart.unit_figure`); a row with nothing to draw is named with
+        its reason on a last page and in the status line, never dropped. One file holds up to 500
+        (about 0.08 s and 11 KB a page; 8232-1's whole Units list is 10,052 rows) -- more asks for a
+        pick. Sweep `--only charts-pdf` holds the pages to the sweeps on file by SQL, on real rows of
+        every kind (drawn, a track with no sweep, a final test with no track, a failed file); the
+        QA render writes one and saves its last page -- each made to fail first.
+      - Not carried over, say if you want either back: V6's company trend chart and mini trends (the
+        new screens show yield by month and a lot chart per measurement instead).
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30 — RETIRED 2026-12-17
 

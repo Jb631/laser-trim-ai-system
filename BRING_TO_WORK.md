@@ -27,8 +27,13 @@ packaging stayed in the code. They are gone.
    lot left out"). 6607's trimmed resistance now reads 4,564 .. 5,292 Ω instead of -1,349 ..
    11,537. Worth a look: 6607's files of 18 Apr 2018 (laser 2, six units at 30-35 kΩ).
 7. **A file that failed to read says why** on a model's Units list ("no: failed to read — …").
-8. What did not come across from V6, in case you miss one: its company trend chart (Overview ▸
-   Month by month instead) and the Model page's "PDF of many units". Say if you want one back.
+8. **Charts to PDF** (new, on a model's Units and Final test lists): click the rows you want
+   (Shift-click a run, Ctrl-click to add one), then Charts to PDF — one PDF, a page per unit, the
+   same chart as double-clicking the row. Pick nothing and it takes every row the list shows (up to
+   500; narrow it with the search or a lot dot first). A row with nothing to draw is named, with
+   why, on the file's last page.
+9. What did not come across from V6, in case you miss one: its company trend chart (Overview ▸
+   Month by month instead). Say if you want it back.
 
 ## ⚡ 2026-12-17 evening — one app, and your quality logs in it (pull, then `run_new.bat`)
 

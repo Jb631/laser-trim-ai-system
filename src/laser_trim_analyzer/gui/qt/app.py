@@ -333,6 +333,42 @@ class MainWindow(QtWidgets.QMainWindow):
             self.say(f"Not written — {type(err).__name__}: {err}" if err is not None else f"Saved {out}")
         self.background(lambda: export_evidence_pack(self.db, name, path), then)
 
+    def export_charts(self, recs: list, name: str, what: str) -> None:
+        """A model list's "Charts to PDF": `recs` (the rows picked, else every row the list shows),
+        a page each, as one PDF (gui/qt/unit_chart.save_charts_pdf). More rows than one file takes
+        asks for a pick instead of writing a file nobody can page through."""
+        from laser_trim_analyzer.gui.qt import unit_chart
+        n, most = len(recs), unit_chart.MAX_PDF_PAGES
+        if not n:
+            self.say("No rows in this list to draw.")
+            return
+        if n > most:
+            self.say(f"{n:,} rows are in the list: pick up to {most:,} (click, then Shift- or Ctrl-click) "
+                     "or narrow it with the search, then Charts to PDF again.")
+            return
+        start = str(Path.home() / "Documents" / f"{name}_{what}_charts_{n}.pdf".replace("/", "-"))
+        path, _f = QtWidgets.QFileDialog.getSaveFileName(self, f"Save {n:,} charts as one PDF", start, "PDF (*.pdf)")
+        if not path:
+            return
+        self.say(f"Writing {n:,} charts to {Path(path).name}…")
+
+        def progress(done: int, total: int) -> None:     # the worker's thread: emit only, never a widget
+            if done % 10 == 0 and done < total:
+                self._bridge.done.emit(lambda _r, _e: self.say(f"Writing charts… {done:,} of {total:,}"), None, None)
+
+        def then(res, err):
+            if err is not None:
+                self.say(f"Not written — {type(err).__name__}: {err}")
+                return
+            written, left_out = res
+            if not written:
+                self.say(f"None of the {n:,} rows has a chart to draw — {path} lists them and why.")
+                return
+            self.say(f"Saved {written:,} chart{'' if written == 1 else 's'} to {path}"
+                     + (f" · {len(left_out):,} could not be drawn; its last page names them and why"
+                        if left_out else ""))
+        self.background(lambda: unit_chart.save_charts_pdf(self.db, recs, path, progress), then)
+
     def export_summary(self, data: OverviewData) -> None:
         """The Overview's "Export summary": its four figures and its lists for the period on
         screen, as a workbook (export/overview_summary -- it works nothing out again)."""

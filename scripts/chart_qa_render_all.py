@@ -174,7 +174,41 @@ def render_unit_charts(db, out: Path, manifest: list) -> list:
     else:
         draw(_ft_row(db, ft), None, f"final_test_{ft}.png",
              "the final test with the most fail points, as the app grades it")
+    render_charts_pdf(db, out, manifest)
     return drawn
+
+
+def render_charts_pdf(db, out: Path, manifest: list) -> None:
+    """Model ▸ Units ▸ Charts to PDF, as the app writes it: the model of the newest trim file whose
+    track has no sweep, its Units list's first rows and that file, as one PDF -- and the PDF's last
+    page, which names the rows not in it and why, saved as an image to look at."""
+    from sqlalchemy import text
+    from laser_trim_analyzer.core.model_names import model_of
+    from laser_trim_analyzer.gui.qt.model_data import ModelData
+    from laser_trim_analyzer.gui.qt.unit_chart import left_out_pages, save_charts_pdf
+    with db.session() as s:
+        blank = s.execute(text(
+            "SELECT a.model, a.id, t.track_id FROM analysis_results a JOIN track_results t ON t.analysis_id = a.id "
+            "WHERE t.error_data IS NULL OR t.error_data IN ('', '[]', 'null') ORDER BY a.file_date DESC LIMIT 1")).first()
+    if blank is None:
+        print("skipped charts PDF | no trim file in this database has a track without a sweep")
+        return
+    sheet = ModelData(db, model_of(blank[0])).sheets["units"]
+    recs = [sheet.record[id(r)] for r in sheet.rows[:6]]
+    row = next((sheet.record[id(r)] for r in sheet.rows if sheet.record[id(r)].get("analysis_id") == blank[1]
+                and sheet.record[id(r)].get("track_id") == blank[2]), None)
+    if row is None:
+        raise AssertionError(f"charts PDF: trim file {blank[1]} track {blank[2]} is not on its Units list")
+    recs += [] if row in recs else [row]
+    written, left_out = save_charts_pdf(db, recs, out / "charts_to_pdf.pdf")
+    manifest.append(f"charts_to_pdf.pdf | Model {model_of(blank[0])} ▸ Units ▸ Charts to PDF: {len(recs)} rows, "
+                    f"{written} charts, {len(left_out)} named on its last page")
+    if not left_out:
+        raise AssertionError("charts PDF: the file with no sweep was drawn -- nothing named on a last page")
+    left_out_pages(left_out, asked=len(recs), model=model_of(blank[0]))[-1].savefig(
+        out / "charts_to_pdf_last_page.png", facecolor="white")
+    manifest.append("charts_to_pdf_last_page.png | its last page: every row not in the file, named, and why")
+    print("saved charts PDF")
 
 
 SETTLE_SECONDS = 600.0                     # the longest a page may take to load on the work data

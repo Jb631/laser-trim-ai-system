@@ -444,3 +444,61 @@ def test_the_summary_workbook_check_fails_when_the_drift_watch_line_is_left_off(
              "    return path\n"
              "osum.export_overview_summary = _no_drift_line\n")
     assert any("Summary sheet has the period" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))
+
+
+# ---- Model ▸ Charts to PDF (2026-12-17)
+
+def _run_charts(db, patch=""):
+    db.close()
+    code = (
+        "import sqlite3\n"
+        "import laser_trim_analyzer.database.manager as _m, laser_trim_analyzer.database as _d\n"
+        f"_db = _m.DatabaseManager(r'{db.database_path}'); _m._db_manager = _db; _d._db_manager = _db\n"
+        "import laser_trim_analyzer.gui.qt.unit_chart as uc\n"
+        f"{patch}\n"
+        f"raw = sqlite3.connect('file:{db.database_path}?mode=ro', uri=True)\n"
+        "sweep.check_charts_pdf_on_database(_db, raw)\n")
+    r, results = _run_code(code)
+    assert r.returncode == 0 and results is not None, r.stdout[-3000:] + r.stderr[-3000:]
+    return results
+
+
+def _charts_db(tmp_path):
+    from test_model_parts import _trim
+    from test_unit_charts_pdf import _db as _charts
+    db = _charts(tmp_path)                               # 6607: units 1-3 with a sweep, unit 4 without
+    _trim(db, "6607", 5, "ERROR")                        # ...and a file that failed to read
+    return db
+
+
+def test_the_charts_pdf_check_passes_on_the_apps_own_writer(tmp_path):
+    results = _run_charts(_charts_db(tmp_path))
+    assert not _failed(results), results
+    passed = {n.split(" -- ")[0]: d for v, n, d in results if v == "PASS"}
+    assert set(passed) == {"charts to PDF: 6607's Units",
+                           "charts to PDF: 6607's Units and its newest trim file whose track has no sweep",
+                           "charts to PDF: 6607's Units and its newest file that failed to read"}
+    assert all(d.startswith("5 rows asked, 3 with a sweep (SQL); 3 charts written, 2 named as left out; "
+                            "4 pages in the file, 4 expected") for d in passed.values()), passed
+    assert sorted(n for v, n, _d in results if v == "WARN") == [
+        "charts to PDF: 6607's Final test list has no rows -- checked on nothing",
+        "charts to PDF: no final test with no track on this copy -- that kind of row is checked on nothing"]
+
+
+def test_the_charts_pdf_check_fails_when_a_row_is_left_out_silently(tmp_path):
+    patch = ("_real = uc.save_charts_pdf\n"
+             "def _quiet(db, recs, path, progress=None):\n"
+             "    written, left_out = _real(db, recs, path, progress)\n"
+             "    return written, left_out[1:]\n"
+             "uc.save_charts_pdf = _quiet\n")
+    assert any("every other row named" in n for n in _failed(_run_charts(_charts_db(tmp_path), patch)))
+
+
+def test_the_charts_pdf_check_fails_when_a_row_with_a_sweep_gets_no_chart(tmp_path):
+    patch = ("_real = uc.unit_figure\n"
+             "def _blank(db, rec, track_id=None):\n"
+             "    if rec.get('serial') == '2':\n"
+             "        return None, None, 'nothing to draw'\n"
+             "    return _real(db, rec, track_id)\n"
+             "uc.unit_figure = _blank\n")
+    assert any("every other row named" in n for n in _failed(_run_charts(_charts_db(tmp_path), patch)))

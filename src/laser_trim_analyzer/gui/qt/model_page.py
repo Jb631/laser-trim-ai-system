@@ -185,7 +185,8 @@ class ModelPage(theme.Painted):
     def place(self) -> None:
         W, H = self.logical()
         self.table.setGeometry(self.box(M + 10, TOP + 66, W - 2 * M - 20, H - TOP - 66 - 44 - 12))
-        self.search.setGeometry(self.box(W - M - 132 - 160 - 330, TOP + 10, 318, 36))
+        pdf = 148 if VIEWS[self.view][1] in HAS_CHART else 0     # Charts to PDF sits left of Export
+        self.search.setGeometry(self.box(W - M - 132 - 160 - pdf - 330, TOP + 10, 318, 36))
 
     def resizeEvent(self, _e):
         self.place()
@@ -232,6 +233,13 @@ class ModelPage(theme.Painted):
         picked = sorted(ix.row() for ix in self.table.selectionModel().selectedRows())
         QtWidgets.QApplication.clipboard().setText(g.tsv(picked or None))
         return len(picked) or len(g.view)
+
+    def chart_rows(self) -> list:
+        """What "Charts to PDF" draws: the rows picked, else every row the list shows -- Copy rows'
+        rule -- in the list's order on screen."""
+        g = self.table.model()
+        picked = sorted(ix.row() for ix in self.table.selectionModel().selectedRows())
+        return [rec for rec in (g.record(i) for i in (picked or range(len(g.view)))) if rec]
 
     # ---- drawing ---------------------------------------------------------------------------
     def paint(self, p, W, H) -> None:
@@ -313,6 +321,9 @@ class ModelPage(theme.Painted):
         theme.button(p, QRectF(r.right() - 120, r.top() + 10, 120, 36), "Copy rows", self.hits, "copy")
         theme.button(p, QRectF(r.right() - 120 - 12 - 148, r.top() + 10, 148, 36), "Export to Excel",
                      self.hits, "export", primary=False)
+        if key in HAS_CHART:                                     # its rows open a unit's chart
+            theme.button(p, QRectF(r.right() - 120 - 12 - 148 - 12 - 136, r.top() + 10, 136, 36),
+                         "Charts to PDF", self.hits, "pdf", primary=False)
         if not g.cols:
             T(p, QRectF(r.left() + 24, r.top() + 80, r.width() - 48, 24),
               "This list could not be loaded -- the line at the bottom of the page says why.", 13, WARN)
@@ -716,6 +727,10 @@ class ModelPage(theme.Painted):
             self.host.say(f"{n:,} rows copied — paste them into Excel.")
         elif kind == "export":
             self.host.export_model(self.data)
+        elif kind == "pdf":
+            key = VIEWS[self.view][1]
+            self.host.export_charts(self.chart_rows(), self.data.part or self.data.model,
+                                    "final_tests" if key == "final_test" else "units")
         elif kind == "measure":
             self.sel, self.hover = i, None
             self.want = self.items[i]["m"].name

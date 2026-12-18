@@ -1400,6 +1400,103 @@ def check_drift_watch_on_database(db, raw) -> None:
           note.startswith(said), f"{trained:,} trained rows; the line: {note!r}")
 
 
+CHART_PDF_ROWS = 8        # rows of each chart list the sweep writes through Charts to PDF
+
+
+def _has_sweep(raw, rec) -> bool:
+    """Whether a list row has a sweep on file, by SQL: the track its chart draws (the row's track,
+    else the file's first) carries a non-empty error_data -- worked out here, not by the app."""
+    import json as _json
+    if rec.get("kind") == "final_test":
+        found = raw.execute("SELECT error_data FROM final_test_tracks WHERE final_test_id = ? "
+                            "ORDER BY track_id LIMIT 1", (rec["final_test_id"],)).fetchone()
+    else:
+        tracks = raw.execute("SELECT track_id, error_data FROM track_results WHERE analysis_id = ? "
+                             "ORDER BY track_id", (rec["analysis_id"],)).fetchall()
+        found = next((t[1:] for t in tracks if t[0] == rec.get("track_id")), tracks[0][1:] if tracks else None)
+    try:
+        return bool(found and found[0] and _json.loads(found[0]))
+    except (TypeError, ValueError):
+        return False
+
+
+def check_charts_pdf_on_database(db, raw) -> None:
+    """Model ▸ Units / Final test ▸ Charts to PDF (2026-12-17): many rows' charts as one PDF, a page
+    each, and every row with nothing to draw named, with its reason, on a last page. Rows go through
+    the app's own writer: the first of the busiest model's Units and Final test lists, and -- found
+    by SQL, each in its own model's list beside that list's first rows -- the newest trim file whose
+    track has no sweep, the newest final test with no track, and the newest file that failed to read.
+    The charts written must be exactly the rows whose sweep is on file (SQL), every other row named
+    with a reason, and the file's pages must add up. Made to FAIL first
+    (tests/test_sweep_new_screens.py): a row left out silently, a row with a sweep left out. A list
+    with no rows, or a kind of row the copy does not hold, is a WARN, never a PASS."""
+    import math
+    import re
+    import tempfile
+    from laser_trim_analyzer.core.model_names import model_of
+    from laser_trim_analyzer.core.model_stats import failed_processing_statuses
+    from laser_trim_analyzer.gui.qt import unit_chart
+    from laser_trim_analyzer.gui.qt.model_data import ModelData, all_models
+    busiest = next((name for name, _n in all_models(db)), None)
+    if busiest is None:
+        warn("charts to PDF: no model on this copy -- checked on nothing")
+        return
+    failed = [getattr(x, "name", x) for x in failed_processing_statuses()]      # stored by name
+    marks = ", ".join("?" * len(failed))
+    kinds = (
+        ("trim file whose track has no sweep", "units", "analysis_id",
+         "SELECT a.model, a.id FROM analysis_results a JOIN track_results t ON t.analysis_id = a.id "
+         "WHERE t.error_data IS NULL OR t.error_data IN ('', '[]', 'null') ORDER BY a.file_date DESC LIMIT 1", ()),
+        ("final test with no track", "final_test", "final_test_id",
+         "SELECT f.model, f.id FROM final_test_results f WHERE NOT EXISTS (SELECT 1 FROM final_test_tracks t "
+         "WHERE t.final_test_id = f.id) ORDER BY f.file_date DESC LIMIT 1", ()),
+        ("file that failed to read", "units", "analysis_id",
+         f"SELECT model, id FROM analysis_results WHERE overall_status IN ({marks}) "
+         "ORDER BY file_date DESC LIMIT 1", failed),
+    )
+    targets = [(busiest, "units", None), (busiest, "final_test", None)]
+    for what, key, id_field, sql, args in kinds:
+        found = raw.execute(sql, args).fetchone()
+        if found is None:
+            warn(f"charts to PDF: no {what} on this copy -- that kind of row is checked on nothing")
+        else:
+            targets.append((model_of(found[0]), key, (what, id_field, found[1])))
+    built = {}
+    for name, key, extra in targets:
+        md = built.get(name) or built.setdefault(name, ModelData(db, name))
+        title = {"units": "Units", "final_test": "Final test"}[key]
+        sheet = md.sheets.get(key)
+        rows = sheet.rows if sheet else []
+        recs = [rec for r in rows[:CHART_PDF_ROWS] if (rec := sheet.record.get(id(r)))]
+        label = f"{name}'s {title}"
+        if extra is not None:
+            what, id_field, want_id = extra
+            label += f" and its newest {what}"
+            row = next((rec for r in rows if (rec := sheet.record.get(id(r))) and rec.get(id_field) == want_id), None)
+            if row is None:
+                warn(f"charts to PDF: {what} ({id_field} {want_id}) is not on {name}'s {title} list -- "
+                     "checked on nothing")
+                continue
+            if row not in recs:
+                recs.append(row)
+        if not recs:
+            warn(f"charts to PDF: {name}'s {title} list has no rows -- checked on nothing")
+            continue
+        want = sum(_has_sweep(raw, r) for r in recs)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "charts.pdf"
+            written, left_out = unit_chart.save_charts_pdf(db, recs, out)
+            pdf_pages = len(re.findall(rb"/Type\s*/Page(?![s\w])", out.read_bytes()))
+        expected_pages = written + math.ceil(len(left_out) / unit_chart.LEFT_OUT_PER_PAGE)
+        check(f"charts to PDF: {label} -- a chart for every row with a sweep on file, every other "
+              "row named with its reason, the pages adding up",
+              written == want and written + len(left_out) == len(recs)
+              and all(who and why for who, why in left_out) and pdf_pages == expected_pages,
+              f"{len(recs)} rows asked, {want} with a sweep (SQL); {written} charts written, {len(left_out)} "
+              f"named as left out; {pdf_pages} pages in the file, {expected_pages} expected"
+              + (f"; first left out: {left_out[0]}" if left_out else ""))
+
+
 LOT_LIMIT_MODELS = 5      # the busiest models by trim rows: where a lot chart is read most
 
 
@@ -5257,6 +5354,9 @@ def main() -> int:
     # ---- the plant summary workbook: the Overview's own figures, read back (2026-12-17)
     with _guard("summary workbook: the Overview in Excel"):
         check_summary_workbook_on_database(db, raw)
+    # ---- Model ▸ Charts to PDF: many units' charts as one file, none dropped silently (12-17)
+    with _guard("charts to PDF: a model's Units and Final test lists as one PDF"):
+        check_charts_pdf_on_database(db, raw)
     # ---- Overview ▸ Drift watch: the drift watch's own answer, in words (12-17)
     with _guard("drift watch: the Overview's list of flagged models"):
         check_drift_watch_on_database(db, raw)
@@ -6429,6 +6529,7 @@ ON_DATABASE = {"new-screens": check_new_screens_on_database,
                "summary": check_summary_workbook_on_database,
                "lot-limits": check_lot_limits_on_database,
                "drift-watch": check_drift_watch_on_database,
+               "charts-pdf": check_charts_pdf_on_database,
                "quality-lines": check_quality_lines_on_database,
                "inactive": check_inactive_models_on_database}
 

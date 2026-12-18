@@ -1,13 +1,14 @@
 """A unit's document: the app's own print-ready chart (export/unit_chart.py), shown and saved.
 
-One drawing for the screen, the saved file and the PDF; the track and its grading come from
+One drawing for the screen, the saved file and the PDF -- one unit's, or many units' as one PDF
+("Charts to PDF" on a model's Units and Final test lists); the track and its grading come from
 core/unit_track. A trimmed unit carries its linked final test beside the trim trace when there is one.
 `unit_figure` needs no window (tests/test_qt_pages.py); the dialog only shows what it returns.
 """
 from __future__ import annotations
 
 import logging
-from typing import Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
@@ -73,6 +74,80 @@ def file_name(rec: dict) -> str:
     day = f"_{rec['date']:%Y-%m-%d}" if rec.get("date") else ""
     lead = "final_test" if rec.get("kind") == "final_test" else "unit"
     return f"{lead}_{rec.get('model', '')}_{rec.get('serial', '')}{day}.png".replace("/", "-").replace(" ", "_")
+
+
+# ---- many units as one PDF -----------------------------------------------------------------------
+# V6's Model page saved the checked units' charts as one PDF ("Export charts (PDF)"; James, 2026-07-14:
+# pick a subset, and PDF not image). The new screens had dropped it (2026-12-17); the Units and Final
+# test lists carry it again as "Charts to PDF".
+
+MAX_PDF_PAGES = 500       # one file: ~0.08 s and ~11 KB a page on the 11 Dec copy -> under a minute, ~5 MB
+LEFT_OUT_PER_PAGE = 40
+
+
+def row_label(rec: dict) -> str:
+    """"Unit 4, 9 May 2026" / "Final test 4 (track B), 9 May 2026": a row as a page names it."""
+    from laser_trim_analyzer.core import formats
+    what = "Final test" if rec.get("kind") == "final_test" else "Unit"
+    track = rec.get("track_id")
+    track = f" (track {track})" if track and str(track) != "TRK1" else ""
+    when = f", {formats.day(rec['date'])}" if rec.get("date") else ""
+    return f"{what} {rec.get('serial', '')}{track}{when}"
+
+
+def left_out_pages(left_out: List[Tuple[str, str]], *, asked: int, model: str) -> list:
+    """The last page(s) of a many-unit PDF: every row asked for that is not in it, and why -- so the
+    file itself says what is missing, wherever it is sent. Landscape letter, like each unit's page."""
+    from datetime import datetime
+    from matplotlib.figure import Figure
+    figs, n = [], len(left_out)
+    verb = "is" if n == 1 else "are"
+    for start in range(0, n, LEFT_OUT_PER_PAGE):
+        fig = Figure(figsize=(11, 8.5), dpi=120, facecolor="white")
+        fig.text(0.06, 0.93, f"{model} — not in this file" + (" (continued)" if start else ""),
+                 fontsize=15, fontweight="bold")
+        fig.text(0.06, 0.885, f"{n:,} of the {asked:,} rows asked for {verb} not in this file. "
+                 "Each is named here with the reason the app gives.", fontsize=10.5)
+        for k, (who, why) in enumerate(left_out[start:start + LEFT_OUT_PER_PAGE]):
+            y = 0.835 - k * 0.019
+            fig.text(0.06, y, who, fontsize=9, fontweight="bold")
+            fig.text(0.36, y, why, fontsize=9)
+        fig.text(0.94, 0.03, f"Written {datetime.now():%d %b %Y %H:%M}", fontsize=8, color="#666666",
+                 ha="right", style="italic")
+        figs.append(fig)
+    return figs
+
+
+def save_charts_pdf(db, recs: List[dict], path, progress: Optional[Callable[[int, int], None]] = None
+                    ) -> Tuple[int, List[Tuple[str, str]]]:
+    """Many rows' documents as one PDF, a page each in the order given, each drawn by `unit_figure`
+    -- the unit window's own drawing, so a page and the window never disagree. Returns (pages of
+    charts written, [(row, why)] for each row with nothing to draw). A row is never dropped silently:
+    the reason the window would show (or the error that stopped its drawing) goes on a last page.
+    `progress(done, total)` is called on the worker's thread and must not touch a widget."""
+    from matplotlib.backends.backend_pdf import PdfPages
+    written, left_out = 0, []
+    model = next((r.get("model") for r in recs if r.get("model")), "")
+    with PdfPages(str(path)) as pdf:
+        for i, rec in enumerate(recs, start=1):
+            try:
+                fig, _data, said = unit_figure(db, rec)
+            except Exception as exc:                     # this row out, named; never the whole file
+                logger.exception("charts to PDF: %s could not be drawn", row_label(rec))
+                why = f"{type(exc).__name__}: {exc}"
+                if len(why) > 56:                        # one line on the page; all of it is in the log
+                    why = why[:55] + "… (see the log)"
+                fig, said = None, f"It could not be drawn: {why}"
+            if fig is None:
+                left_out.append((row_label(rec), said))
+            else:
+                pdf.savefig(fig, facecolor="white", bbox_inches="tight")
+                written += 1
+            if progress is not None:
+                progress(i, len(recs))
+        for fig in left_out_pages(left_out, asked=len(recs), model=model):
+            pdf.savefig(fig, facecolor="white")
+    return written, left_out
 
 
 class UnitDialog(QtWidgets.QDialog):
