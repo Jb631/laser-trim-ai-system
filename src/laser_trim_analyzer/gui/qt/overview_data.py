@@ -33,7 +33,27 @@ logger = logging.getLogger(__name__)
 
 PERIODS = (("30 days", 30), ("90 days", 90), ("12 months", 365), ("All", None))
 MONEY_COLUMN = "Lost at final test ($, each failed unit once)"
-VIEWS = (("models", "Model by model"), ("line", "Station by station"), ("months", "Month by month"))
+VIEWS = (("models", "Model by model"), ("line", "Station by station"), ("months", "Month by month"),
+         ("drift", "Drift watch"))
+DRIFT_STATE = {1: "On watch", 2: "Drifting", 3: "Out of control"}      # ml/drift_types.DriftTier
+DRIFT_HOW = {"step_change": "a step change", "slow_drift": "a slow drift"}   # ml/drift_types.AlertType
+
+
+def drift_level(metric: str, value) -> str:
+    """A drift watch level in its own unit: a fail rate as a percentage (drift_types), a resistance in
+    ohms, a resistance change as a percentage, an angle in degrees, the rest to four figures."""
+    from laser_trim_analyzer.ml.drift_types import format_metric_value
+    if metric == "untrimmed_resistance":
+        fmt = lambda v: f"{v:,.0f} Ω" if abs(v) >= 100 else f"{v:.4g} Ω"
+    elif metric == "resistance_change_percent":
+        fmt = lambda v: f"{v:.1f}%"
+    elif metric == "measured_electrical_angle":
+        fmt = lambda v: f"{v:.2f}°"
+    elif metric == "trim_pass_count":
+        fmt = lambda v: f"{v:.2f}"
+    else:
+        fmt = lambda v: f"{v:.4g}"
+    return format_metric_value(metric, value, fmt)
 # The model list's columns from the quality logs: (station, column title).
 LOG_COLUMNS = (("plate", "Lost at element plate"), ("machined", "Lost at element machined"),
                ("subassembly", "Lost at sub-assembly"), ("final_inspection", "Lost at final inspection"),
@@ -65,10 +85,11 @@ class OverviewData:
         self._ranked: Optional[list] = None
         self._logs: Optional[dict] = None
         self.views: Dict[str, Sheet] = {key: Sheet(key, title, [], []) for key, title in VIEWS}
+        self.drift_note = "The drift watch could not be read"   # which empty an empty Drift watch is
         for name, step in (("laser trim", self._trim), ("final test", self._ft), ("smoothness", self._sm),
                            ("dollars at final test", lambda: self._money(prices, cost_ratio)),
                            ("model by model", self._models), ("station by station", self._line),
-                           ("month by month", self._months)):
+                           ("month by month", self._months), ("drift watch", self._drift)):
             try:
                 step()
             except Exception as exc:                 # named, never rendered as "no data"
@@ -313,6 +334,45 @@ class OverviewData:
             row += [f["units"] if f else None, pct(f, "final_ok")]
             rows.append(row)
         self.views["months"] = Sheet("months", "Month by month", cols, rows)
+
+    # ---- the drift watch -----------------------------------------------------------------------
+    def _drift(self) -> None:
+        """The models the drift watch flags NOW (ml/manager.get_drifting_models), worst first, in
+        words: the state, the measurement, how it moved, its trained level beside its recent one.
+        Not the period's: the watch judges each model's recent lots against its normal when it was
+        trained. Its work had no screen after V6's drift tab went (2026-12-17). An empty list says
+        WHICH empty it is (`drift_note`): a watch never trained must never read as "nothing is
+        drifting"."""
+        from laser_trim_analyzer.database.models import ModelMetricState
+        from laser_trim_analyzer.ml.drift_types import METRIC_LABELS
+        from laser_trim_analyzer.ml.manager import (drift_reference_date, get_drifting_models,
+                                                    get_model_drift_status)
+        cols = [Col("Model"), Col("State"), Col("Measurement"), Col("How it moved"), Col("Normal level"),
+                Col("Recent level"), Col("Which way"), Col("Recent lots averaged", "int"),
+                Col("Newest lot judged", "date")]
+        with self.db.session() as s:
+            trained = s.query(ModelMetricState.model).filter(ModelMetricState.is_trained.is_(True)).first()
+        rows: List[list] = []
+        if trained is None:
+            self.views["drift"] = Sheet("drift", "Drift watch", cols, rows)
+            self.drift_note = ("The drift watch has not been trained yet (Settings ▸ Retrain the drift "
+                               "watch), so an empty list here is not a result")
+            return
+        reference = drift_reference_date(self.db)
+        for a in get_drifting_models(self.db):
+            st = get_model_drift_status(self.db, a.model, reference_date=reference).per_metric.get(a.worst_metric)
+            normal, recent = (st.baseline_mean, st.recent_mean) if st else (None, None)
+            way = ("" if normal is None or recent is None or recent == normal
+                   else "higher" if recent > normal else "lower")
+            rows.append([a.model, DRIFT_STATE.get(int(a.tier), str(a.tier)),
+                         METRIC_LABELS.get(a.worst_metric, a.worst_metric),
+                         DRIFT_HOW.get(a.alert_type.value, a.alert_type.value) if a.alert_type else "",
+                         drift_level(a.worst_metric, normal) if normal is not None else "",
+                         drift_level(a.worst_metric, recent) if recent is not None else "",
+                         way, st.recent_count if st else None, st.newest_lot if st else None])
+        self.views["drift"] = Sheet("drift", "Drift watch", cols, rows)
+        self.drift_note = (f"{_n(len(rows), 'model')} flagged now, worst first" if rows else
+                           "No model is flagged now: every trained model's recent lots sit within its normal")
 
 
 def findings_sheet(db) -> Sheet:

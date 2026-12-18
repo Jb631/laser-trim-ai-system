@@ -3,8 +3,8 @@
 V5's Dashboard had an "Export Summary" workbook built on per-FILE pass rates; it went with the V5
 screens. This replaces it on the unit rule, and works nothing out itself: it writes what an
 `OverviewData` already holds -- the four figures at the top of the Overview for its period, then its
-three lists (model by model, station by station, month by month), cell for cell as the screen shows
-them. So the workbook can never disagree with the screen.
+lists (model by model, station by station, month by month, the drift watch), cell for cell as the
+screen shows them. So the workbook can never disagree with the screen.
 
 Numbers stay numbers (Excel can add them); a part the Overview could not work out is named on the
 Summary sheet and in its own sheet -- never written as an empty list, which would read as "no loss".
@@ -22,7 +22,8 @@ logger = logging.getLogger(__name__)
 FIGURES = (("trim", "Laser trim"), ("ft", "Final test"), ("sm", "Smoothness"),
            ("money", "Lost at final test"))
 # Which Overview part fills each list, as OverviewData.failed names it.
-PART_OF = {"models": "model by model", "line": "station by station", "months": "month by month"}
+PART_OF = {"models": "model by model", "line": "station by station", "months": "month by month",
+           "drift": "drift watch"}
 
 
 def _cell(col, value):
@@ -71,6 +72,7 @@ def export_overview_summary(data, out_path, *, written: Optional[datetime] = Non
             for part, why in data.failed.items():
                 ws.append([part, why])
         ws.append([])
+        ws.append(["Drift watch", data.drift_note])       # which empty an empty Drift watch sheet is
         ws.append(["The lists", "One sheet each, as the Overview shows them: " +
                    ", ".join(title for _k, title in VIEWS) + "."])
         for letter, width in (("A", 22), ("B", 34), ("C", 14), ("D", 110)):

@@ -108,7 +108,7 @@ class ListPage(theme.Painted):
 class OverviewPage(ListPage):
     list_top = 262
     find_hint = "Find a model…"
-    export_label = "Export summary"                      # the four figures and the three lists, in Excel
+    export_label = "Export summary"                      # the four figures and the lists, in Excel
 
     def __init__(self, host, parent=None):
         super().__init__(host, parent)
@@ -147,6 +147,8 @@ class OverviewPage(ListPage):
             T(p, QRectF(x + bw + (24 if tile["unit"] else 9), y + 39, 160, 22), tile["word"], 13, DIM)
             T(p, QRectF(x, y + 74, w - 40, 50), tile["small"], 11.5, DIM, wrap=True, align=(Qt.AlignLeft, Qt.AlignTop))
         hint = HINTS[VIEWS[self.view][0]]
+        if VIEWS[self.view][0] == "drift" and d is not None:
+            hint = f"{d.drift_note} · {hint}"            # which empty an empty list is, always said
         self.list_head(p, W, H, VIEWS[self.view][1], hint, views=[t for _k, t in VIEWS], view=self.view)
         if d is not None and d.failed:
             T(p, QRectF(M, H - 30, W - 2 * M, 18), "Could not be worked out, so it is missing here, not zero: "
@@ -176,6 +178,8 @@ HINTS = {
              "(Settings ▸ Files to read) · a return is counted only when it came back for a problem with the unit"),
     "months": ("A unit is counted in the month of its first cut, on the laser that cut it first; final test by the "
                "month of a unit's first test · at least the last 12 months, whatever the period"),
+    "drift": ("whatever the period: the average of a model's last few lots (up to 5) against its normal when "
+              "the watch was trained · Settings ▸ Drift alerts sets how readily it flags · double-click a model for its page"),
 }
 
 

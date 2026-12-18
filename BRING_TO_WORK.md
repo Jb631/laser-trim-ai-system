@@ -16,12 +16,19 @@ packaging stayed in the code. They are gone.
    fix this: clearing point #… needs an offset ≥ …, but point #… only allows ≤ …"), as the V6 chart
    did. On a final test the app passes but the station failed, it says that instead.
 4. **Overview ▸ Export summary** (new, beside Copy rows): an Excel workbook of the period on screen
-   — a Summary sheet with the four figures and the words under each, then the three lists (model
-   by model, station by station, month by month), the same numbers as the screen, numbers you can
-   add. It replaces V5's "Export Summary", which counted files, not units.
-5. What did not come across from V6, in case you miss one: its drift tab, its lot (SPC) chart, its
-   company trend chart, the Model page's "PDF of many units", and a failed file's reason in the
-   Units list (it says "no: failed to read"). Say which you want back.
+   — a Summary sheet with the four figures and the words under each, then the lists (model by
+   model, station by station, month by month, drift watch), the same numbers as the screen, numbers
+   you can add. It replaces V5's "Export Summary", which counted files, not units.
+5. **Overview ▸ Drift watch** (new, the fourth list): the models the drift watch flags NOW, worst
+   first — state, which measurement, a step change or a slow drift, its normal level beside its
+   recent one. V6's drift tab showed this; the new screens had dropped it. If the line under it
+   says the watch was never trained: Settings ▸ Retrain the drift watch.
+6. **A model's lot charts** leave out a lot far from all the others, once, and say so ("1 outlying
+   lot left out"). 6607's trimmed resistance now reads 4,564 .. 5,292 Ω instead of -1,349 ..
+   11,537. Worth a look: 6607's files of 18 Apr 2018 (laser 2, six units at 30-35 kΩ).
+7. **A file that failed to read says why** on a model's Units list ("no: failed to read — …").
+8. What did not come across from V6, in case you miss one: its company trend chart (Overview ▸
+   Month by month instead) and the Model page's "PDF of many units". Say if you want one back.
 
 ## ⚡ 2026-12-17 evening — one app, and your quality logs in it (pull, then `run_new.bat`)
 

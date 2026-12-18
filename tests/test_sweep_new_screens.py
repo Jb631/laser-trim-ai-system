@@ -383,3 +383,64 @@ def test_the_new_screens_check_fails_when_a_failed_file_does_not_say_why(tmp_pat
              "            r[sh.counts_col] = 'no: failed to read'\n"
              "md.ModelData._load_units = _bare\n")
     assert any("says why" in n for n in _failed(_run(_scratch(tmp_path), patch)))
+
+
+# ---- Overview ▸ Drift watch (2026-12-17)
+
+def _run_drift(db, patch=""):
+    db.close()
+    code = (
+        "import sqlite3\n"
+        "import laser_trim_analyzer.database.manager as _m, laser_trim_analyzer.database as _d\n"
+        f"_db = _m.DatabaseManager(r'{db.database_path}'); _m._db_manager = _db; _d._db_manager = _db\n"
+        "import laser_trim_analyzer.gui.qt.overview_data as od\n"
+        f"{patch}\n"
+        f"raw = sqlite3.connect('file:{db.database_path}?mode=ro', uri=True)\n"
+        "sweep.check_drift_watch_on_database(_db, raw)\n")
+    r, results = _run_code(code)
+    assert r.returncode == 0 and results is not None, r.stdout[-3000:] + r.stderr[-3000:]
+    return results
+
+
+def test_the_drift_watch_check_passes_on_the_watchs_own_answer(tmp_path):
+    from test_overview_drift_watch import _db as _drift_db
+    results = _run_drift(_drift_db(tmp_path))
+    assert not _failed(results) and not [n for v, n, _d in results if v == "WARN"], results
+    assert sum(v == "PASS" for v, _n, _d in results) == 2, results
+
+
+def test_the_drift_watch_check_fails_when_a_flagged_model_is_left_off(tmp_path):
+    from test_overview_drift_watch import _db as _drift_db
+    patch = ("_real = od.OverviewData._drift\n"
+             "def _short(self):\n"
+             "    _real(self)\n"
+             "    self.views['drift'].rows = self.views['drift'].rows[1:]\n"
+             "od.OverviewData._drift = _short\n")
+    assert any("every model the watch flags" in n for n in _failed(_run_drift(_drift_db(tmp_path), patch)))
+
+
+def test_the_drift_watch_check_fails_when_a_watch_never_trained_reads_as_calm(tmp_path):
+    from test_overview_drift_watch import _db as _drift_db
+    patch = ("_real = od.OverviewData._drift\n"
+             "def _calm(self):\n"
+             "    _real(self)\n"
+             "    self.drift_note = 'No model is flagged now'\n"
+             "od.OverviewData._drift = _calm\n")
+    results = _run_drift(_drift_db(tmp_path, train=False), patch)
+    assert any("never trained says so" in n for n in _failed(results))
+
+
+def test_the_summary_workbook_check_fails_when_the_drift_watch_line_is_left_off(tmp_path):
+    patch = ("_real = osum.export_overview_summary\n"
+             "def _no_drift_line(data, out, **k):\n"
+             "    from openpyxl import load_workbook\n"
+             "    path = _real(data, out, **k)\n"
+             "    wb = load_workbook(path); ws = wb['Summary']\n"
+             "    for row in ws.iter_rows():\n"
+             "        if row[0].value == 'Drift watch':\n"
+             "            ws.delete_rows(row[0].row)\n"
+             "            break\n"
+             "    wb.save(path)\n"
+             "    return path\n"
+             "osum.export_overview_summary = _no_drift_line\n")
+    assert any("Summary sheet has the period" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))

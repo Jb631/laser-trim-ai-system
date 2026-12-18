@@ -1368,6 +1368,38 @@ def check_new_screens_on_database(db, raw) -> None:
           f"{len(sheets)} lists; a row of the wrong width in: {ragged}")
 
 
+def check_drift_watch_on_database(db, raw) -> None:
+    """Overview ▸ Drift watch (2026-12-17) is the drift watch's own answer, in words: every model
+    ml/manager.get_drifting_models flags, worst first, each in its state's words, and the line under
+    the list counts them. A watch never trained (no trained row in model_metric_state, by SQL) must
+    say so -- an empty list must never read as "nothing is drifting". Made to FAIL first
+    (tests/test_sweep_new_screens.py): a flagged model left off, a never-trained watch passed off as
+    calm. A copy with no trained watch has nothing to hold the list to: a WARN, never a PASS."""
+    from laser_trim_analyzer.gui.qt.overview_data import DRIFT_STATE, OverviewData
+    from laser_trim_analyzer.ml.manager import get_drifting_models
+    trained = raw.execute("SELECT COUNT(*) FROM model_metric_state WHERE is_trained = 1").fetchone()[0]
+    data = OverviewData(db, days=90)
+    sheet, note = data.views["drift"], data.drift_note
+    if "drift watch" in data.failed:
+        check("drift watch: the Overview's list was worked out", False, data.failed["drift watch"])
+        return
+    if not trained:
+        check("drift watch: a watch never trained says so, and lists nothing",
+              not sheet.rows and note.startswith("The drift watch has not been trained yet"),
+              f"{len(sheet.rows)} rows; the line under the list: {note!r}")
+        warn("drift watch: not trained on this copy -- the flagged list is checked on nothing")
+        return
+    want = [(a.model, DRIFT_STATE.get(int(a.tier))) for a in get_drifting_models(db)]
+    have = [(r[sheet.col("Model")], r[sheet.col("State")]) for r in sheet.rows]
+    check("drift watch: the list is every model the watch flags, worst first, each in its state's words",
+          have == want,
+          f"the watch flags {len(want)}, the list shows {len(have)}; first difference: "
+          f"{next(((w, h) for w, h in zip(want + [None] * len(have), have + [None] * len(want)) if w != h), None)}")
+    said = f"{len(want):,} model" if want else "No model is flagged now"
+    check("drift watch: the line under the list says how many it flags, or that none is",
+          note.startswith(said), f"{trained:,} trained rows; the line: {note!r}")
+
+
 LOT_LIMIT_MODELS = 5      # the busiest models by trim rows: where a lot chart is read most
 
 
@@ -1421,7 +1453,7 @@ def check_lot_limits_on_database(db, raw=None) -> None:
 def check_summary_workbook_on_database(db, raw=None) -> None:
     """The plant summary workbook (Overview ▸ Export summary, 2026-12-17) is the Overview's own
     figures. Written from the page's data at its 90 days and over the whole record, then read back:
-    the Summary sheet and the three lists; every list is the screen's, cell for cell; its numbers
+    the Summary sheet and every list (an empty Drift watch: headings only, its line on the Summary); every list is the screen's, cell for cell; its numbers
     are numbers Excel can add; the Summary sheet names the period, every figure with the words
     under it, and anything that could not be worked out. Made to FAIL first
     (tests/test_sweep_new_screens.py): a row left out, numbers written as words, a figure left off.
@@ -1446,7 +1478,7 @@ def check_summary_workbook_on_database(db, raw=None) -> None:
                 got = {t: [list(r) for r in wb[t].iter_rows(values_only=True)] for t in wb.sheetnames}
             finally:
                 wb.close()
-            check(f"summary workbook: a Summary sheet and the Overview's three lists ({label})",
+            check(f"summary workbook: a Summary sheet and the Overview's lists ({label})",
                   list(got) == ["Summary"] + [t for _k, t in VIEWS], f"sheets {list(got)}")
             numbers, words = 0, []
             for key, title in VIEWS:
@@ -1456,6 +1488,10 @@ def check_summary_workbook_on_database(db, raw=None) -> None:
                     first = " ".join(str(v) for v in (rows[0] if rows else []) if v is not None)
                     check(f"summary workbook: {title} says it could not be worked out ({label})",
                           "could not be worked out" in first and why in first, first[:200] or "an empty sheet")
+                    continue
+                if not sheet.rows and key == "drift":   # an empty drift watch is an answer; the Summary
+                    check(f"summary workbook: {title} is the screen's empty list, its headings only ({label})",
+                          rows == [[c.title for c in sheet.cols]], f"{len(rows)} rows written")  # sheet says which
                     continue
                 if not sheet.rows:
                     warn(f"summary workbook: {title} has no rows on the screen ({label}) -- checked on nothing")
@@ -1482,9 +1518,10 @@ def check_summary_workbook_on_database(db, raw=None) -> None:
                        if f"{t['big']}{t['unit']}" not in text or (t["small"] or "") not in text]
             unsaid = [part for part, why in ov.failed.items() if part not in text or why not in text]
             check(f"summary workbook: the Summary sheet has the period and every figure with its words ({label})",
-                  ov.span in text and not missing and not unsaid and len(ov.tiles) == 4,
+                  ov.span in text and not missing and not unsaid and len(ov.tiles) == 4 and ov.drift_note in text,
                   f"period {'named' if ov.span in text else 'MISSING'}; figures missing: {missing or 'none'}; "
-                  f"parts that could not be worked out and are not named: {unsaid or 'none'}")
+                  f"parts that could not be worked out and are not named: {unsaid or 'none'}; drift watch line "
+                  f"{'there' if ov.drift_note in text else 'MISSING'}")
 
 
 def check_quality_lines_on_database(db, raw) -> None:
@@ -5220,6 +5257,9 @@ def main() -> int:
     # ---- the plant summary workbook: the Overview's own figures, read back (2026-12-17)
     with _guard("summary workbook: the Overview in Excel"):
         check_summary_workbook_on_database(db, raw)
+    # ---- Overview ▸ Drift watch: the drift watch's own answer, in words (12-17)
+    with _guard("drift watch: the Overview's list of flagged models"):
+        check_drift_watch_on_database(db, raw)
     # ---- a lot chart's limits: ±3σ of the model's own lots, far-out lots left out and said (12-17)
     with _guard("lot limits: the busiest models' lot charts"):
         check_lot_limits_on_database(db, raw)
@@ -6388,6 +6428,7 @@ STANDALONE = {"glosses": check_usability_glosses,
 ON_DATABASE = {"new-screens": check_new_screens_on_database,
                "summary": check_summary_workbook_on_database,
                "lot-limits": check_lot_limits_on_database,
+               "drift-watch": check_drift_watch_on_database,
                "quality-lines": check_quality_lines_on_database,
                "inactive": check_inactive_models_on_database}
 

@@ -219,6 +219,20 @@ def test_the_overview_list_switches_between_models_stations_and_months(win, qapp
     assert page.grid.sheet.key == "months"
 
 
+def test_the_overview_drift_watch_says_which_empty_an_empty_list_is(win, qapp):
+    """The pages' database has no trained drift watch: the list is empty, and the line under it says
+    the watch was never trained -- never a blank that reads as "nothing is drifting"."""
+    page = win.pages["overview"]
+    page.clicked("view", 3)
+    assert page.grid.sheet.key == "drift" and page.grid.sheet.rows == []
+    assert page.data.drift_note.startswith("The drift watch has not been trained yet")
+    shown = []
+    real = page.list_head
+    page.list_head = lambda p, W, H, title, hint, **k: (shown.append(hint), real(p, W, H, title, hint, **k))
+    page.grab()
+    assert shown and shown[-1].startswith("The drift watch has not been trained yet")
+
+
 def test_a_model_opens_from_the_overview_with_its_lists_and_figures(win, qapp):
     page = win.pages["model"]
     win.pages["overview"]._open_row(win.pages["overview"].table.model().index(0, 0))
@@ -399,7 +413,7 @@ def test_the_overview_exports_its_summary_for_the_period_on_screen(win, qapp, tm
     assert _settle(qapp, lambda: out.exists() and "Saved" in win.status.text())
     assert asked and asked[0].endswith(".xlsx") and "90 days" in Path(asked[0]).name
     wb = openpyxl.load_workbook(out)
-    assert wb.sheetnames == ["Summary", "Model by model", "Station by station", "Month by month"]
+    assert wb.sheetnames == ["Summary", "Model by model", "Station by station", "Month by month", "Drift watch"]
     summary = " ".join(str(v) for r in wb["Summary"].iter_rows(values_only=True) for v in r if v is not None)
     assert page.data.span in summary
 

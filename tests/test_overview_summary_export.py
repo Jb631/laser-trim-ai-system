@@ -2,7 +2,7 @@
 
 V5's Dashboard had an "Export Summary" workbook, built on per-FILE pass rates. It went with the V5
 screens (K7). This is its replacement on the unit rule: the four figures at the top of the Overview,
-for the period on screen, and its three lists -- model by model, station by station, month by month
+for the period on screen, and its lists -- model by model, station by station, month by month, the drift watch
 -- cell for cell as the screen shows them. Nothing is worked out again here, so the workbook cannot
 disagree with the screen. A part the Overview could not work out is named, never written as empty.
 
@@ -46,12 +46,14 @@ def test_the_workbook_is_the_overviews_four_figures_and_its_three_lists(db, tmp_
         sheet, ws = data.views[key], wb[title]
         got = _rows(ws)
         assert got[0] == [c.title for c in sheet.cols]
-        assert len(got) - 1 == len(sheet.rows) > 0
+        assert len(got) - 1 == len(sheet.rows) > (-1 if key == "drift" else 0)   # no trained watch here:
+        # the drift list is rightly empty (filled cell for cell in tests/test_overview_drift_watch.py)
         for want, have in zip(sheet.rows, got[1:]):
             assert [c.show(v) for c, v in zip(sheet.cols, want)] == [c.show(v) for c, v in zip(sheet.cols, have)]
 
     text = "\n".join(" ".join("" if v is None else str(v) for v in r) for r in _rows(wb["Summary"]))
     assert data.span in text                      # the period, as the screen names it
+    assert data.drift_note in text                # and which empty the empty drift list is
     for key in ("trim", "ft", "sm", "money"):     # each figure with the words under it on the screen
         tile = data.tiles[key]
         assert f"{tile['big']}{tile['unit']}" in text and tile["small"] in text
@@ -100,9 +102,10 @@ def test_text_that_looks_like_a_formula_stays_text(tmp_path):
     views = {"models": Sheet("models", "Model by model", [Col("Model"), Col("Units trimmed", "int")],
                              [[evil, 3], ["+cmd", 4], ["-2+3", 5], ["@SUM(A1)", 6]]),
              "line": Sheet("line", "Station by station", [Col("Station")], [["Laser trim"]]),
-             "months": Sheet("months", "Month by month", [Col("Month")], [["2026-05"]])}
+             "months": Sheet("months", "Month by month", [Col("Month")], [["2026-05"]]),
+             "drift": Sheet("drift", "Drift watch", [Col("Model")], [["=1+1"]])}
     tile = {"big": "1.0", "unit": "%", "word": "final yield", "small": evil}
-    data = SimpleNamespace(views=views, span=evil, failed={"smoothness": evil},
+    data = SimpleNamespace(views=views, span=evil, failed={"smoothness": evil}, drift_note=evil,
                            tiles={k: dict(tile) for k in ("trim", "ft", "sm", "money")})
     out = export_overview_summary(data, tmp_path / "plant.xlsx")
 

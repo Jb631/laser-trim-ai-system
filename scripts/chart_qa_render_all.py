@@ -16,7 +16,7 @@ What it renders (2026-12-17: the V6 screens and their charts were retired; this 
     a unit with a linked final test drawn beside it, and a failing final test. The line the window
     prints under each chart is in MANIFEST.txt beside it;
   * every page, drawn off-screen (QT_QPA_PLATFORM=offscreen: no window, nothing takes the
-    keyboard): the Overview's three lists, a Model page for each variant below on its Overview,
+    keyboard): the Overview's lists, a Model page for each variant below on its Overview,
     Units and By month views, Findings, Process and Settings;
   * the model export workbook and the copy summary (data products).
 Unit fixtures are resolved by QUERY, never hard-coded (see resolve_unit_fixtures). No prices are

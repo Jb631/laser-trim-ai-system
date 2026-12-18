@@ -334,7 +334,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.background(lambda: export_evidence_pack(self.db, name, path), then)
 
     def export_summary(self, data: OverviewData) -> None:
-        """The Overview's "Export summary": its four figures and three lists for the period on
+        """The Overview's "Export summary": its four figures and its lists for the period on
         screen, as a workbook (export/overview_summary -- it works nothing out again)."""
         from laser_trim_analyzer.export.overview_summary import export_overview_summary
         period = next((name for name, days in PERIODS if days == data.days), "period")
