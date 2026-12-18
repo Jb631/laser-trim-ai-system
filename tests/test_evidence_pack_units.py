@@ -109,3 +109,30 @@ def test_the_export_carries_the_models_inspections_mrb_and_returns(tmp_path):
     assert df["Number"].astype(str).tolist() == ["21"] and df["Units lost"].tolist() == [5]
     empty = _export(tmp_path, _db(tmp_path / "e"), "6607")[LOGS_TITLE]       # none on file: the headings stay
     assert list(empty.columns) == [c.title for c in page.cols] and empty.empty
+
+
+def test_text_that_looks_like_a_formula_stays_text(tmp_path):
+    """A serial, a model name, a log's words come from files. One that starts with "=" must read as
+    its text in Excel, never run as a formula (openpyxl, under pandas, stores such text as a
+    formula unless told otherwise). Invented model and serials."""
+    import zipfile
+    from laser_trim_analyzer.database.models import (
+        AnalysisResult as DBAR, StatusType, SystemType, TrackResult as DBTR)
+    from laser_trim_analyzer.export.evidence import export_evidence_pack
+    db = _db(tmp_path)
+    evil = '=HYPERLINK("http://invented.test","x")'
+    with db.session() as s:
+        for i, serial in enumerate((evil, "+cmd", "@SUM(A1)")):
+            ar = DBAR(model="INV", serial=serial, system=SystemType.A, filename=f"INV_{i}.xls",
+                      file_date=DAY + timedelta(hours=i), overall_status=StatusType.PASS)
+            s.add(ar)
+            s.flush()
+            s.add(DBTR(analysis_id=ar.id, track_id="T1", status=StatusType.PASS,
+                       untrimmed_resistance=1000.0 + i))
+        s.commit()
+    out = export_evidence_pack(db, "INV", tmp_path / "INV.xlsx")
+    with zipfile.ZipFile(out) as z:
+        sheets = [n for n in z.namelist() if n.startswith("xl/worksheets/")]
+        assert sheets and not [n for n in sheets if b"<f>" in z.read(n) or b"<f " in z.read(n)]
+    serials = pd.read_excel(out, sheet_name="Unit history")["Serial"].tolist()
+    assert evil in serials and "+cmd" in serials and "@SUM(A1)" in serials

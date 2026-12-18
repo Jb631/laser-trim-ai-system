@@ -1374,6 +1374,13 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         `app_qa_sweep.py <copy> --only summary` writes it from the copy and reads it back -- made to
         fail first (a row left out, numbers as words, a figure left off;
         `tests/test_sweep_new_screens.py`).
+      - [x] Text that starts with "=" stays text in both Excel exports (the model's and the plant
+        summary): openpyxl stored such text as a live formula, and serials, model names and the
+        logs' words come from files. One helper, `export/excel.keep_text_as_text`, run on the
+        finished workbook (found by a security review of the summary; the model export had it too).
+      - [x] The QA render waited ten minutes for a model stored under a lettered name ("5409B"
+        opens as 5409), then wrote "not drawn" and still exited 0. It waits for the model's page,
+        stops at once when a page says it cannot load, and a page not drawn fails the run.
       - Not carried over, say if you want any back: V6's drift tab, SPC lot chart, company trend
         chart and mini trends (the new screens show yield by month and a chart per measurement
         instead); the Model page's "PDF of many units" (one unit's chart saves on its own); and the

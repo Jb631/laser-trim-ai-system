@@ -317,3 +317,46 @@ def test_every_percentage_in_the_stats_table_has_one_decimal():
     rate_row = StatRow(key="trim_passed_linearity", label="Tracks that passed linearity",
                        unit="%", kind="rate", all_=rate, lin_passing=rate)
     assert cell_texts(rate_row, rate)[2] == "63.7%"
+
+
+_QA_RENDER_PAGES = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import chart_qa_render_all as harness
+import laser_trim_analyzer.database.manager as _m, laser_trim_analyzer.database as _d
+db = _m.DatabaseManager(Path(sys.argv[2])); _m._db_manager = db; _d._db_manager = db
+harness.VARIANTS = json.loads(sys.argv[4])
+harness.SETTLE_SECONDS = 60
+missed = harness.render_pages(db, Path(sys.argv[2]), Path(sys.argv[3]), [])
+print("MISSED " + json.dumps(missed))
+"""
+
+
+def test_the_qa_render_draws_a_model_stored_under_a_lettered_name_and_names_one_it_could_not(tmp_path):
+    """2026-12-17, first run on the work data: the sparse variant is stored under a lettered name
+    ("5409B"), its page opens as the model ("5409"), and the harness waited ten minutes for a page
+    named "5409B", then called it "not drawn" -- and still exited 0. A lettered name must be drawn,
+    a model with nothing on record must be named at once, and render_pages must return it so the
+    run can fail. Invented models: 9123-A (cup A of 9123) and 0000."""
+    import json
+    import os
+    import subprocess
+    import sys
+    from test_model_parts import _trim
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    repo = pathlib.Path(__file__).resolve().parents[1]
+    db = DatabaseManager(tmp_path / "pages.db")
+    for n in (1, 2, 3):
+        _trim(db, "9123-A", n, "PASS" if n % 2 else "FAIL", day=datetime(2026, 3, n + 1))
+    db.close()
+    (tmp_path / "out").mkdir()
+    run = subprocess.run([sys.executable, "-c", _QA_RENDER_PAGES, str(repo / "scripts"),
+                          str(tmp_path / "pages.db"), str(tmp_path / "out"), json.dumps(["9123-A", "0000"])],
+                         capture_output=True, text=True, cwd=repo, timeout=240,
+                         env=dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(repo / "src")))
+    assert run.returncode == 0, run.stderr[-3000:]
+    missed = json.loads(next(ln for ln in run.stdout.splitlines() if ln.startswith("MISSED "))[len("MISSED "):])
+    assert missed == ["0000"]
+    for view in ("overview", "units", "months"):
+        assert (tmp_path / "out" / f"page_model_9123-A_{view}.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

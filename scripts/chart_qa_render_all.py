@@ -177,9 +177,12 @@ def render_unit_charts(db, out: Path, manifest: list) -> list:
     return drawn
 
 
-def _settle(app, cond, seconds=600.0) -> bool:
+SETTLE_SECONDS = 600.0                     # the longest a page may take to load on the work data
+
+
+def _settle(app, cond, seconds=None) -> bool:
     import time
-    end = time.monotonic() + seconds
+    end = time.monotonic() + (SETTLE_SECONDS if seconds is None else seconds)
     while time.monotonic() < end and not cond():
         app.processEvents()
         time.sleep(0.02)
@@ -187,10 +190,12 @@ def _settle(app, cond, seconds=600.0) -> bool:
     return bool(cond())
 
 
-def render_pages(db, db_path: Path, out: Path, manifest: list) -> None:
-    """Every page, drawn off-screen at the size the app opens at."""
+def render_pages(db, db_path: Path, out: Path, manifest: list) -> list:
+    """Every page, drawn off-screen at the size the app opens at. Returns the variant models whose
+    page could not be drawn -- the caller fails the run on any."""
     from PySide6 import QtWidgets
     from laser_trim_analyzer.config import Config
+    from laser_trim_analyzer.core.model_names import model_of
     from laser_trim_analyzer.gui.qt import theme
     from laser_trim_analyzer.gui.qt.app import MainWindow
     from laser_trim_analyzer.gui.qt.model_page import VIEWS as MODEL_VIEWS
@@ -221,11 +226,18 @@ def render_pages(db, db_path: Path, out: Path, manifest: list) -> None:
 
     model = win.pages["model"]
     wanted = {key: i for i, (_t, key) in enumerate(MODEL_VIEWS)}
+    missed = []
     for name in VARIANTS:
+        # A page opens as its MODEL: a name stored with a track or cup letter ("5409B") is the
+        # page of "5409". Waiting for "5409B" waited the full ten minutes for nothing (2026-12-17).
+        want, loading = model_of(name), f"Loading {model_of(name)}…"
         win.open_model(name)
-        if not _settle(app, lambda: model.data is not None and model.data.model == name):
+        _settle(app, lambda: (model.data is not None and model.data.model == want)
+                or (model.data is None and model.message != loading))      # or it said why not
+        if model.data is None or model.data.model != want:
             manifest.append(f"page_model_{name}_*.png | NOT DRAWN: {model.message!r}")
             print("not drawn", name, model.message)
+            missed.append(name)
             continue
         for key in (None, "units", "months"):
             model.clicked("view", wanted[key])
@@ -241,6 +253,7 @@ def render_pages(db, db_path: Path, out: Path, manifest: list) -> None:
         win.show_page(key)
         grab(f"page_{key}.png", f"{key.title()}: every control labelled")
     win.close()
+    return missed
 
 
 def main(out_dir: str, db_path: Path) -> int:
@@ -263,7 +276,7 @@ def main(out_dir: str, db_path: Path) -> int:
     _dbpkg._db_manager = db
 
     render_unit_charts(db, out, manifest)
-    render_pages(db, db_path, out, manifest)
+    missed = render_pages(db, db_path, out, manifest)
 
     # Data products: the model export a Model page writes, and the copy summary.
     from laser_trim_analyzer.export.evidence import (
@@ -280,6 +293,9 @@ def main(out_dir: str, db_path: Path) -> int:
 
     (out / "MANIFEST.txt").write_text("\n".join(manifest) + "\n")
     print(f"\n{len(manifest)} artifacts -> {out}")
+    if missed:                                   # a page not drawn is a failed run, never a quiet line
+        print(f"FAIL | pages not drawn: {', '.join(missed)} (MANIFEST.txt says why)")
+        return 1
     return 0
 
 

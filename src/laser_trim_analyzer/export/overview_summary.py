@@ -37,21 +37,12 @@ def _cell(col, value):
     return col.show(value)
 
 
-def _append(ws, values) -> None:
-    """ws.append, with every piece of text kept as text. openpyxl stores a string that starts with
-    "=" as a live formula, and model names, log words and error messages come from files -- a file
-    named "=HYPERLINK(...)" must read as its name in Excel, never run."""
-    ws.append(values)
-    for cell in ws[ws.max_row]:
-        if isinstance(cell.value, str) and cell.value.startswith("="):
-            cell.data_type = "s"
-
-
 def export_overview_summary(data, out_path, *, written: Optional[datetime] = None) -> Path:
     """Write `data` (an OverviewData) to `out_path` as the plant summary workbook."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
+    from laser_trim_analyzer.export.excel import keep_text_as_text
     from laser_trim_analyzer.gui.qt.overview_data import VIEWS
 
     out = Path(out_path)
@@ -60,27 +51,27 @@ def export_overview_summary(data, out_path, *, written: Optional[datetime] = Non
     try:
         ws = wb.active
         ws.title = "Summary"
-        _append(ws, ["Laser Trim Analyzer — where the loss is"])
+        ws.append(["Laser Trim Analyzer — where the loss is"])
         ws["A1"].font = Font(bold=True, size=14)
-        _append(ws, ["Period", data.span])
-        _append(ws, ["Written", f"{(written or datetime.now()):%Y-%m-%d %H:%M}"])
-        _append(ws, ["Counted", "Units, not files: a unit's result is its last test of each kind. "
+        ws.append(["Period", data.span])
+        ws.append(["Written", f"{(written or datetime.now()):%Y-%m-%d %H:%M}"])
+        ws.append(["Counted", "Units, not files: a unit's result is its last test of each kind. "
                               "These are the Overview's own figures for the same period."])
-        _append(ws, [])
-        _append(ws, ["Station", "Figure", "", "What it counts"])
+        ws.append([])
+        ws.append(["Station", "Figure", "", "What it counts"])
         for c in ws[ws.max_row]:
             c.font = bold
         for key, name in FIGURES:
             tile = data.tiles[key]
-            _append(ws, [name, f"{tile['big']}{tile['unit']}", tile["word"], tile["small"]])
+            ws.append([name, f"{tile['big']}{tile['unit']}", tile["word"], tile["small"]])
         if data.failed:
-            _append(ws, [])
-            _append(ws, ["Could not be worked out, so it is missing here, not zero"])
+            ws.append([])
+            ws.append(["Could not be worked out, so it is missing here, not zero"])
             ws[f"A{ws.max_row}"].font = bold
             for part, why in data.failed.items():
-                _append(ws, [part, why])
-        _append(ws, [])
-        _append(ws, ["The lists", "One sheet each, as the Overview shows them: " +
+                ws.append([part, why])
+        ws.append([])
+        ws.append(["The lists", "One sheet each, as the Overview shows them: " +
                    ", ".join(title for _k, title in VIEWS) + "."])
         for letter, width in (("A", 22), ("B", 34), ("C", 14), ("D", 110)):
             ws.column_dimensions[letter].width = width
@@ -89,13 +80,13 @@ def export_overview_summary(data, out_path, *, written: Optional[datetime] = Non
             sheet, w = data.views[key], wb.create_sheet(title)
             why = data.failed.get(PART_OF[key])
             if why is not None:
-                _append(w, [f"{title} could not be worked out, so it is missing here, not zero: {why}"])
+                w.append([f"{title} could not be worked out, so it is missing here, not zero: {why}"])
                 continue
-            _append(w, [c.title for c in sheet.cols])
+            w.append([c.title for c in sheet.cols])
             for c in w[1]:
                 c.font = bold
             for row in sheet.rows:
-                _append(w, [_cell(c, v) for c, v in zip(sheet.cols, row)])
+                w.append([_cell(c, v) for c, v in zip(sheet.cols, row)])
             for i, c in enumerate(sheet.cols, start=1):
                 letter = get_column_letter(i)
                 if c.kind == "date":
@@ -112,6 +103,7 @@ def export_overview_summary(data, out_path, *, written: Optional[datetime] = Non
                         cell.number_format = fmt
                 w.column_dimensions[letter].width = min(max(len(c.title) + 2, 12), 48)
             w.freeze_panes = "A2"
+        keep_text_as_text(wb)                   # text from files never becomes a formula
         wb.save(out)
     finally:
         wb.close()

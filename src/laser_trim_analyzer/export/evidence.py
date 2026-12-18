@@ -585,4 +585,7 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
                         ftc.fill = green
         except Exception:
             pass   # styling is best-effort; the data itself is already written
+        # Serials, names and the logs' words come from files: text that starts with "=" stays text.
+        from laser_trim_analyzer.export.excel import keep_text_as_text
+        keep_text_as_text(xl.book)
     return out_path

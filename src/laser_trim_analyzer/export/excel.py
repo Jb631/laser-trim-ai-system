@@ -46,6 +46,25 @@ class ExcelExportError(Exception):
     pass
 
 
+def keep_text_as_text(book) -> int:
+    """Keep every piece of text in an openpyxl workbook as text; returns how many cells it fixed.
+
+    openpyxl stores a string that starts with "=" as a live formula, and the app's text comes from
+    files -- serials and model names from file names, the quality logs' words, error messages. A
+    file named "=HYPERLINK(...)" must read as its name in Excel, never run (2026-12-17, a security
+    review of the plant summary). Call it on the finished workbook, just before it is saved; every
+    export that writes text from files goes through it (export/evidence, export/overview_summary).
+    """
+    fixed = 0
+    for ws in book.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type == "f" and isinstance(cell.value, str):
+                    cell.data_type = "s"
+                    fixed += 1
+    return fixed
+
+
 # Style definitions
 if HAS_OPENPYXL:
     HEADER_FILL = PatternFill(start_color="2B579A", end_color="2B579A", fill_type="solid")
