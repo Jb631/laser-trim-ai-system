@@ -210,6 +210,20 @@ def nice_ticks(lo, hi, n=4):
     return out
 
 
+def tick_texts(ticks, f) -> list:
+    """Each tick's label as the chart writes numbers (`f`) -- with the decimals the ticks' spacing
+    needs when that format would give two ticks the same label. A scale finer than the
+    measurement's rounding read "2,700 / 2,700 / 2,700" on a model's lot chart (2026-12-17)."""
+    texts = [f(t) for t in ticks]
+    if len(ticks) < 2 or len(set(texts)) == len(texts):
+        return texts
+    step = abs(ticks[1] - ticks[0])
+    mag = math.floor(math.log10(step))
+    lead = round(step / 10 ** mag, 6)
+    d = max(0, -mag + (0 if lead in (1, 2, 5, 10) else 1))
+    return [f"{t:,.{d}f}" for t in ticks]
+
+
 def backdrop(p, W, H) -> None:
     """The page's ground: near-black, with a little light behind the header."""
     whole = QRectF(0, 0, W, H)

@@ -106,6 +106,31 @@ def win(qapp, tmp_path):
     w.close()
 
 
+def test_a_model_with_two_lots_charts_both_of_them():
+    """2026-12-17, the QA render on the work data: a model with two lots (2,700 and 4,749 Ω) drew
+    one lot on a scale a fraction of an ohm tall and the other "off the scale" -- the 10th and 90th
+    percentile both picked the first lot. Both lots are on the scale now; with many lots, one far
+    out still falls off it (the arrow), as before. Invented values."""
+    from laser_trim_analyzer.gui.qt.model_page import lot_scale
+    lo, hi, _spec = lot_scale([2700.0, 4749.0])
+    assert lo < 2700.0 and hi > 4749.0
+    lo, hi, _spec = lot_scale(sorted([100.0 + 0.1 * k for k in range(20)] + [1000.0]))
+    assert lo < 100.0 and 102.0 < hi < 1000.0
+    lo, hi, _spec = lot_scale([2700.0])                  # one lot: a scale around it, not a sliver
+    assert hi - lo > 100.0
+
+
+def test_axis_labels_never_repeat_one_number():
+    """The same render: the lot chart's axis read "2,700" three times -- ticks finer than the
+    measurement's rounding. When the chart's own format would repeat a label, the ticks get the
+    decimals their spacing needs; otherwise they read as the chart writes numbers."""
+    from laser_trim_analyzer.gui.qt.theme import tick_texts
+    whole = lambda v: f"{v:,.0f}"
+    assert tick_texts([2699.95, 2700.0, 2700.05], whole) == ["2,699.95", "2,700.00", "2,700.05"]
+    assert tick_texts([0.25, 0.5, 0.75], whole) == ["0.25", "0.50", "0.75"]
+    assert tick_texts([2500.0, 3000.0, 3500.0], whole) == ["2,500", "3,000", "3,500"]
+
+
 def test_every_module_of_the_new_screens_imports():
     """Every module of the app's screens imports."""
     import importlib

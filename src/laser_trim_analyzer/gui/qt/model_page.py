@@ -21,7 +21,7 @@ from laser_trim_analyzer.gui.qt import theme
 from laser_trim_analyzer.gui.qt.grid import Grid, make_table, show_grid
 from laser_trim_analyzer.gui.qt.model_data import PERIODS, ModelData
 from laser_trim_analyzer.gui.qt.theme import (ACCENT, BAD, BG1, BG3, C, DIM, FAINT, GOOD, LINE, TEXT, WARN, T, card,
-                                              chip, nice_ticks, pill, width)
+                                              chip, nice_ticks, pill, tick_texts, width)
 
 M, HEAD, TABS, TOP, STATION_H = 28, 22, 84, 134, 158
 # station key, its label, the month-by-month column its small bars draw, their caption, a percent?
@@ -51,6 +51,30 @@ def pair_of(f: dict):
     if f.get("analyzer") == "ink_target" and win.get("success_pct") is not None and ev.get("overall_pct") is not None:
         return [("in that window", win["success_pct"], win.get("n")), ("every unit", ev["overall_pct"], f.get("n_units"))]
     return None
+
+
+def lot_scale(vals, limits=None, spec=()) -> tuple:
+    """The lot chart's vertical scale: (lo, hi, the spec limits in view).
+
+    `vals` are the lots' values, sorted; `limits` (lower, upper) when the lots are judged; `spec`
+    the model's (value, name) limits. Without limits the scale spans the 10th to the 90th
+    percentile lot -- ROUNDED to a lot, so two lots are both on it (2026-12-17: truncating put
+    the 90th on the first of two, and the second was drawn "off the scale") -- then takes in the
+    spec limits close by and the lots near it. A lot far out is drawn off the scale, with an arrow.
+    """
+    if limits is not None:
+        lo, hi = limits
+    else:
+        last = len(vals) - 1
+        lo, hi = vals[round(0.1 * last)], vals[round(0.9 * last)]
+    span = (hi - lo) or abs(hi) or 1.0
+    spec = [(v, n) for v, n in spec if lo - 3 * span <= v <= hi + 3 * span]
+    lo, hi = min([lo] + [v for v, _n in spec]), max([hi] + [v for v, _n in spec])
+    span = (hi - lo) or abs(hi) or 1.0
+    near = [v for v in vals if lo - 0.6 * span <= v <= hi + 0.6 * span]
+    lo, hi = min([lo] + near), max([hi] + near)
+    pad = 0.08 * ((hi - lo) or abs(hi) or 1.0)          # one lot: a scale around it, not a sliver
+    return lo - pad, hi + pad, spec
 
 
 class ModelPage(theme.Painted):
@@ -369,17 +393,7 @@ class ModelPage(theme.Painted):
         if s.judged:
             lines = [(pts[-1].ucl, "upper limit", "limit"), (pts[-1].center, "centre", "centre"),
                      (pts[-1].lcl, "lower limit", "limit")]
-            lo, hi = pts[-1].lcl, pts[-1].ucl
-        else:
-            lo, hi = vals[int(0.1 * (len(vals) - 1))], vals[int(0.9 * (len(vals) - 1))]
-        span = (hi - lo) or abs(hi) or 1.0
-        spec = [(v, n) for v, n in m.limits if lo - 3 * span <= v <= hi + 3 * span]
-        lo, hi = min([lo] + [v for v, _n in spec]), max([hi] + [v for v, _n in spec])
-        span = (hi - lo) or abs(hi) or 1.0
-        near = [v for v in vals if lo - 0.6 * span <= v <= hi + 0.6 * span]
-        lo, hi = min([lo] + near), max([hi] + near)
-        pad = 0.08 * ((hi - lo) or 1.0)
-        lo, hi = lo - pad, hi + pad
+        lo, hi, spec = lot_scale(vals, (pts[-1].lcl, pts[-1].ucl) if s.judged else None, m.limits)
         off = sum(1 for v in vals if v < lo or v > hi)
         note = ("each dot is one lot's median · "
                 + ("limits are ±3σ of this model's own lots" if s.judged else "too few lots for limits (needs 8)")
@@ -391,10 +405,11 @@ class ModelPage(theme.Painted):
         X = lambda d: plot.left() + 10 + (plot.width() - 20) * (d - t0).total_seconds() / tspan
         Yraw = lambda v: plot.bottom() - plot.height() * (v - lo) / (hi - lo)
         Y = lambda v: min(max(Yraw(v), plot.top() + 7), plot.bottom() - 7)
-        for t in nice_ticks(lo, hi, 3):
+        ticks = nice_ticks(lo, hi, 3)
+        for t, label in zip(ticks, tick_texts(ticks, f)):
             p.setPen(QtGui.QPen(C(LINE), 1))
             p.drawLine(QPointF(plot.left(), Y(t)), QPointF(plot.right(), Y(t)))
-            T(p, QRectF(r.left() + 8, Y(t) - 9, 62, 18), f(t), 11, FAINT, mono=True, align=(Qt.AlignRight, Qt.AlignVCenter))
+            T(p, QRectF(r.left() + 8, Y(t) - 9, 62, 18), label, 11, FAINT, mono=True, align=(Qt.AlignRight, Qt.AlignVCenter))
         if len(spec) == 2:
             p.setPen(Qt.NoPen)
             p.setBrush(C(GOOD, 20))
@@ -524,8 +539,9 @@ class ModelPage(theme.Painted):
                 p.setBrush(C(ACCENT if inside(mid) else BAD, 240))
                 p.drawRoundedRect(QRectF(br.left(), plot.bottom() - hgt, br.width(), hgt), 3, 3)
                 self.hits.append((br, "bin", k))
-        for t in nice_ticks(lo, hi, 5):
-            T(p, QRectF(X(t) - 40, plot.bottom() + 5, 80, 16), f(t), 11, FAINT, mono=True,
+        ticks = nice_ticks(lo, hi, 5)
+        for t, label in zip(ticks, tick_texts(ticks, f)):
+            T(p, QRectF(X(t) - 40, plot.bottom() + 5, 80, 16), label, 11, FAINT, mono=True,
               align=(Qt.AlignHCenter, Qt.AlignVCenter))
         side = [f"mean {s['mean']}{m.unit}", f"std dev {s['sd']}{m.unit}"]
         if s["outside"]:

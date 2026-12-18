@@ -521,71 +521,74 @@ def export_evidence_pack(db, model: str, out_path, window_days: Optional[int] = 
         stats_context, stats_rows = ["stats table unavailable", ""], []
 
     out_path = Path(out_path)
+    from laser_trim_analyzer.export.excel import keep_text_as_text
     with pd.ExcelWriter(out_path, engine="openpyxl") as xl:
-        pd.DataFrame(metric_rows).to_excel(xl, sheet_name="Drift evidence", index=False)
-        # Two context lines above the table: a column of numbers with no window
-        # and no lot on it is not evidence, it is a screenshot of arithmetic.
-        _lead = ["Stored name"] if several else []
-        _stats_cols = _lead + ["Metric", "Kind", "Unit", "ALL n", "ALL avg / count",
-                       "ALL min / %", "ALL max", "LIN-PASSING n",
-                       "LIN-PASSING avg / count", "LIN-PASSING min / %",
-                       "LIN-PASSING max", "Left out", "This lot n",
-                       "This lot avg / count", "This lot min / %",
-                       "This lot max", "Lot vs history"]
-        pd.DataFrame(stats_rows, columns=(None if stats_rows else _stats_cols))\
-            .to_excel(xl, sheet_name=STATS_SHEET, index=False, startrow=2)
-        _ws = xl.book[STATS_SHEET]
-        _ws["A1"], _ws["A2"] = stats_context[0], stats_context[1]
-        _lot_cols = _lead + ["Lot start", "Lot end", "Units", "Fail rate",
-                     "Expected max (UCL)", "Out of control", "Open lot", "Note"]
-        pd.DataFrame(lot_rows, columns=(None if lot_rows else _lot_cols))\
-            .to_excel(xl, sheet_name="Lots (SPC)", index=False)
-        udf = pd.DataFrame(unit_rows)
-        udf.to_excel(xl, sheet_name="Unit history", index=False)
-        _ft_cols = ["Serial", "Test date", "Result", "Linked to trim record", "Match %"]
-        pd.DataFrame(ft_rows_sheet, columns=(None if ft_rows_sheet else _ft_cols))\
-            .to_excel(xl, sheet_name="Final test units", index=False)
-        _sm_cols = ["Serial", "Date", "Max smoothness", "Spec", "Pass"]
-        pd.DataFrame(smooth_rows, columns=(None if smooth_rows else _sm_cols))\
-            .to_excel(xl, sheet_name="Smoothness", index=False)
-        pd.DataFrame(monthly_rows).to_excel(xl, sheet_name="Monthly summary", index=False)
-        # The model's quality-log rows: the Model page's "Inspections & returns" list, one body.
-        from laser_trim_analyzer.core.quality_logs import MODEL_TABLE_TITLE, model_table
-        log_heads, log_rows = model_table(db, model)
-        pd.DataFrame(log_rows, columns=log_heads).to_excel(xl, sheet_name=MODEL_TABLE_TITLE, index=False)
-
-        # Color the disposition columns (work finding #7): linearity is the
-        # zero-tolerance customer rule — red/green beats True/False on a page
-        # of 2,000 rows. Status + FT result get the same treatment.
-        try:
-            from openpyxl.styles import PatternFill
-            red = PatternFill("solid", start_color="FFC7CE")
-            green = PatternFill("solid", start_color="C6EFCE")
-            amber = PatternFill("solid", start_color="FFEB9C")
-            ws = xl.book["Unit history"]
-            cols = {c: i + 1 for i, c in enumerate(udf.columns)}
-            for row in range(2, ws.max_row + 1):
-                lp = ws.cell(row=row, column=cols["Linearity pass"])
-                if lp.value is True or lp.value == 1:
-                    lp.fill = green
-                elif lp.value is False or lp.value == 0:
-                    lp.fill = red
-                st = ws.cell(row=row, column=cols["Status"])
-                if st.value == "FAIL":
-                    st.fill = red
-                elif st.value == "WARNING":
-                    st.fill = amber
-                elif st.value == "PASS":
-                    st.fill = green
-                if "FT result" in cols:
-                    ftc = ws.cell(row=row, column=cols["FT result"])
-                    if ftc.value == "FAIL":
-                        ftc.fill = red
-                    elif ftc.value == "PASS":
-                        ftc.fill = green
-        except Exception:
-            pass   # styling is best-effort; the data itself is already written
         # Serials, names and the logs' words come from files: text that starts with "=" stays text.
-        from laser_trim_analyzer.export.excel import keep_text_as_text
-        keep_text_as_text(xl.book)
+        # In a finally: pandas saves what it has when the writer closes, an error or not.
+        try:
+            pd.DataFrame(metric_rows).to_excel(xl, sheet_name="Drift evidence", index=False)
+            # Two context lines above the table: a column of numbers with no window
+            # and no lot on it is not evidence, it is a screenshot of arithmetic.
+            _lead = ["Stored name"] if several else []
+            _stats_cols = _lead + ["Metric", "Kind", "Unit", "ALL n", "ALL avg / count",
+                           "ALL min / %", "ALL max", "LIN-PASSING n",
+                           "LIN-PASSING avg / count", "LIN-PASSING min / %",
+                           "LIN-PASSING max", "Left out", "This lot n",
+                           "This lot avg / count", "This lot min / %",
+                           "This lot max", "Lot vs history"]
+            pd.DataFrame(stats_rows, columns=(None if stats_rows else _stats_cols))\
+                .to_excel(xl, sheet_name=STATS_SHEET, index=False, startrow=2)
+            _ws = xl.book[STATS_SHEET]
+            _ws["A1"], _ws["A2"] = stats_context[0], stats_context[1]
+            _lot_cols = _lead + ["Lot start", "Lot end", "Units", "Fail rate",
+                         "Expected max (UCL)", "Out of control", "Open lot", "Note"]
+            pd.DataFrame(lot_rows, columns=(None if lot_rows else _lot_cols))\
+                .to_excel(xl, sheet_name="Lots (SPC)", index=False)
+            udf = pd.DataFrame(unit_rows)
+            udf.to_excel(xl, sheet_name="Unit history", index=False)
+            _ft_cols = ["Serial", "Test date", "Result", "Linked to trim record", "Match %"]
+            pd.DataFrame(ft_rows_sheet, columns=(None if ft_rows_sheet else _ft_cols))\
+                .to_excel(xl, sheet_name="Final test units", index=False)
+            _sm_cols = ["Serial", "Date", "Max smoothness", "Spec", "Pass"]
+            pd.DataFrame(smooth_rows, columns=(None if smooth_rows else _sm_cols))\
+                .to_excel(xl, sheet_name="Smoothness", index=False)
+            pd.DataFrame(monthly_rows).to_excel(xl, sheet_name="Monthly summary", index=False)
+            # The model's quality-log rows: the Model page's "Inspections & returns" list, one body.
+            from laser_trim_analyzer.core.quality_logs import MODEL_TABLE_TITLE, model_table
+            log_heads, log_rows = model_table(db, model)
+            pd.DataFrame(log_rows, columns=log_heads).to_excel(xl, sheet_name=MODEL_TABLE_TITLE, index=False)
+
+            # Color the disposition columns (work finding #7): linearity is the
+            # zero-tolerance customer rule — red/green beats True/False on a page
+            # of 2,000 rows. Status + FT result get the same treatment.
+            try:
+                from openpyxl.styles import PatternFill
+                red = PatternFill("solid", start_color="FFC7CE")
+                green = PatternFill("solid", start_color="C6EFCE")
+                amber = PatternFill("solid", start_color="FFEB9C")
+                ws = xl.book["Unit history"]
+                cols = {c: i + 1 for i, c in enumerate(udf.columns)}
+                for row in range(2, ws.max_row + 1):
+                    lp = ws.cell(row=row, column=cols["Linearity pass"])
+                    if lp.value is True or lp.value == 1:
+                        lp.fill = green
+                    elif lp.value is False or lp.value == 0:
+                        lp.fill = red
+                    st = ws.cell(row=row, column=cols["Status"])
+                    if st.value == "FAIL":
+                        st.fill = red
+                    elif st.value == "WARNING":
+                        st.fill = amber
+                    elif st.value == "PASS":
+                        st.fill = green
+                    if "FT result" in cols:
+                        ftc = ws.cell(row=row, column=cols["FT result"])
+                        if ftc.value == "FAIL":
+                            ftc.fill = red
+                        elif ftc.value == "PASS":
+                            ftc.fill = green
+            except Exception:
+                pass   # styling is best-effort; the data itself is already written
+        finally:
+            keep_text_as_text(xl.book)
     return out_path

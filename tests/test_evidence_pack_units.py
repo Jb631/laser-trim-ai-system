@@ -111,18 +111,16 @@ def test_the_export_carries_the_models_inspections_mrb_and_returns(tmp_path):
     assert list(empty.columns) == [c.title for c in page.cols] and empty.empty
 
 
-def test_text_that_looks_like_a_formula_stays_text(tmp_path):
-    """A serial, a model name, a log's words come from files. One that starts with "=" must read as
-    its text in Excel, never run as a formula (openpyxl, under pandas, stores such text as a
-    formula unless told otherwise). Invented model and serials."""
-    import zipfile
+EVIL = '=HYPERLINK("http://invented.test","x")'
+
+
+def _formula_serials(tmp_path):
+    """Invented model INV whose serials look like formulas."""
     from laser_trim_analyzer.database.models import (
         AnalysisResult as DBAR, StatusType, SystemType, TrackResult as DBTR)
-    from laser_trim_analyzer.export.evidence import export_evidence_pack
     db = _db(tmp_path)
-    evil = '=HYPERLINK("http://invented.test","x")'
     with db.session() as s:
-        for i, serial in enumerate((evil, "+cmd", "@SUM(A1)")):
+        for i, serial in enumerate((EVIL, "+cmd", "@SUM(A1)")):
             ar = DBAR(model="INV", serial=serial, system=SystemType.A, filename=f"INV_{i}.xls",
                       file_date=DAY + timedelta(hours=i), overall_status=StatusType.PASS)
             s.add(ar)
@@ -130,9 +128,41 @@ def test_text_that_looks_like_a_formula_stays_text(tmp_path):
             s.add(DBTR(analysis_id=ar.id, track_id="T1", status=StatusType.PASS,
                        untrimmed_resistance=1000.0 + i))
         s.commit()
-    out = export_evidence_pack(db, "INV", tmp_path / "INV.xlsx")
-    with zipfile.ZipFile(out) as z:
+    return db
+
+
+def _formulas(path):
+    import zipfile
+    with zipfile.ZipFile(path) as z:
         sheets = [n for n in z.namelist() if n.startswith("xl/worksheets/")]
-        assert sheets and not [n for n in sheets if b"<f>" in z.read(n) or b"<f " in z.read(n)]
+        assert sheets
+        return [n for n in sheets if b"<f>" in z.read(n) or b"<f " in z.read(n)]
+
+
+def test_text_that_looks_like_a_formula_stays_text(tmp_path):
+    """A serial, a model name, a log's words come from files. One that starts with "=" must read as
+    its text in Excel, never run as a formula (openpyxl, under pandas, stores such text as a
+    formula unless told otherwise). Invented model and serials."""
+    from laser_trim_analyzer.export.evidence import export_evidence_pack
+    db = _formula_serials(tmp_path)
+    out = export_evidence_pack(db, "INV", tmp_path / "INV.xlsx")
+    assert not _formulas(out)
     serials = pd.read_excel(out, sheet_name="Unit history")["Serial"].tolist()
-    assert evil in serials and "+cmd" in serials and "@SUM(A1)" in serials
+    assert EVIL in serials and "+cmd" in serials and "@SUM(A1)" in serials
+
+
+def test_an_export_that_breaks_partway_leaves_no_formula_behind(tmp_path, monkeypatch):
+    """pandas saves what it has when its writer closes, an error or not: a model export that
+    breaks after the serials are written must not leave a file that runs one (security review of
+    fb18aec). Invented: the logs' list raises."""
+    import laser_trim_analyzer.core.quality_logs as ql
+    from laser_trim_analyzer.export.evidence import export_evidence_pack
+    db = _formula_serials(tmp_path)
+
+    def broken(_db, _model):
+        raise RuntimeError("invented: the logs could not be read")
+    monkeypatch.setattr(ql, "model_table", broken)
+    out = tmp_path / "INV.xlsx"
+    with pytest.raises(RuntimeError, match="invented"):
+        export_evidence_pack(db, "INV", out)
+    assert not out.exists() or not _formulas(out)

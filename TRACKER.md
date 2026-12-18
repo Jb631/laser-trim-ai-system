@@ -1381,6 +1381,13 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
       - [x] The QA render waited ten minutes for a model stored under a lettered name ("5409B"
         opens as 5409), then wrote "not drawn" and still exited 0. It waits for the model's page,
         stops at once when a page says it cannot load, and a page not drawn fails the run.
+      - [x] The same render found two faults on a model's lot chart (older than tonight): a model
+        with two lots drew one on a scale a fraction of an ohm tall and the other "off the scale"
+        (5409: the 10th and 90th percentile both picked the first lot), and the axis read
+        "2,700 / 2,700 / 2,700". Both lots are on the scale now, one lot gets a scale around it,
+        and an axis label never repeats a number (`model_page.lot_scale`, `theme.tick_texts`).
+        A security review also caught that a model export breaking partway left a file with a live
+        formula in it: the text guard now runs however the writer closes.
       - Not carried over, say if you want any back: V6's drift tab, SPC lot chart, company trend
         chart and mini trends (the new screens show yield by month and a chart per measurement
         instead); the Model page's "PDF of many units" (one unit's chart saves on its own); and the
