@@ -107,6 +107,16 @@ def _offset_verdict_note(fail_points, errors, upper_limits, lower_limits,
             "file and report it.", [i_lo, i_hi])
 
 
+def trim_verdict_note(data) -> Optional[str]:
+    """The sentence under a trim unit's chart: why no offset clears its failing points (or that
+    some point was never measured), on the analyzer's grading of record -- the stored offset and
+    the stored slope on theory, as document_fail_points grades it. None when the unit passes."""
+    note, _binding = _offset_verdict_note(
+        document_fail_points(data), data.get("error_data"), data.get("upper_limits"),
+        data.get("lower_limits"), k=data.get("optimal_slope") or 0.0, theory=data.get("theory_data"))
+    return note
+
+
 def ft_reconciled_verdict(data):
     """Reconcile the final-test CHART grade with the STORED station disposition
     (James, 2026-07-14: "best-fit, but reconciled").

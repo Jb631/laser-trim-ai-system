@@ -164,13 +164,6 @@ def _saved_outcomes(items, each=None):
 
 # ---- Task 4: many folders, in order, surviving a dead one -----------------
 
-class _FakeDb:
-    def __init__(self):
-        self.saved = []
-
-    def save_analysis(self, result):
-        self.saved.append(result)
-
 
 def _stub_run_folder(monkeypatch, seen, *, failing=()):
     def fake(folder, **kw):
@@ -351,32 +344,6 @@ def test_run_folder_end_to_end_saves_and_then_skips(tmp_path, monkeypatch):
 
 
 # ---- Task 7: ProcessPage drives the SAME unit ------------------------------
-
-def test_process_page_delegates_to_the_shared_runner(make_app, tmp_path,
-                                                     monkeypatch):
-    """The anti-duplication test: the page must not own a second pipeline."""
-    calls = {}
-
-    def fake(folder, **kw):
-        calls["folder"] = folder
-        calls["incremental"] = kw.get("incremental")
-        return FolderResult(folder=folder, ok=True, files_found=2, new_files=2,
-                            seconds=0.5)
-
-    monkeypatch.setattr(ingest_run, "run_folder", fake)
-    app = make_app()
-    page = app.page_container.get_page("process")
-    page._run(str(tmp_path), incremental=False)
-    assert calls == {"folder": str(tmp_path), "incremental": False}
-
-
-def test_process_page_has_no_private_pipeline():
-    """_discover and the coalescing moved to core/ingest_run.py; the page must
-    not have grown its own copies back."""
-    from laser_trim_analyzer.gui.v6.pages import process_page
-    src = Path(process_page.__file__).read_text()
-    assert "os.scandir" not in src
-    assert "process_batch" not in src
 
 
 def _phase_line(monkeypatch, phases, processed):

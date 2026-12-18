@@ -1,4 +1,23 @@
-# Taking V6 to work — first-day checklist
+# Taking the app to work — first-day checklist
+
+## ⚡ 2026-12-17 night — one app in the code too (pull, then `run_new.bat` as before)
+
+You said no coworker ever got the app, and the .exe was the only reason the V6 screens and the
+packaging stayed in the code. They are gone.
+
+1. Close the app, then `git pull`. Run **`run_new.bat`** as before — nothing changes in how you
+   start it, and the database is not touched.
+2. `--v6` is gone: `python -m src --v6` now says the V6 screens are retired and opens the app.
+   `scripts\build_exe.ps1` and the `packaging` folder are gone too (the 2026-09-30 section below
+   is kept only as the record). The `.venv` still holds CustomTkinter from before; it is simply
+   no longer used, and nothing needs uninstalling.
+3. **A unit's chart says why an offset cannot save it again.** Open a failing unit from a model's
+   Units or Final test list: the line above the chart now ends with the reason ("Why offset can't
+   fix this: clearing point #… needs an offset ≥ …, but point #… only allows ≤ …"), as the V6 chart
+   did. On a final test the app passes but the station failed, it says that instead.
+4. What did not come across from V6, in case you miss one: its drift tab, its lot (SPC) chart, its
+   company trend chart, the Model page's "PDF of many units", and a failed file's reason in the
+   Units list (it says "no: failed to read"). Say which you want back.
 
 ## ⚡ 2026-12-17 evening — one app, and your quality logs in it (pull, then `run_new.bat`)
 
@@ -37,9 +56,8 @@ different places at work". Steps 0-10 of the section below still stand; this com
 8. **What went with the V5 screens:** the V5 Dashboard's "Export Summary" workbook and the Trends
    PDFs. V6 never had them either. They used the old per-file figures, so they were not carried
    over as they were; say if you want either back, on the unit rule.
-9. In an emergency only, the V6 screens still start from a command prompt in the folder:
-   `.venv\Scripts\python -m src --v6`. The coworker's .exe is unchanged and is built the same
-   way (`scripts\build_exe.ps1` now asks for the `.venv` that `run_new.bat` makes).
+9. ~~In an emergency only, the V6 screens still start with `--v6`.~~ Retired the same night: see
+   the section above.
 10. **Tell me what is wrong or missing** — a station, a number you do not recognise, a log that
     will not read.
 
@@ -234,7 +252,10 @@ name whatever they are called), and on **8232-1 and 8340-1 a linearity error up 
 counts as a real measurement**, not "suspect" — 359 files of 8232-1 and 50 of 8340-1 come back into
 the counts (on the 30 Sep copy). The drift flags stay the same 7.
 
-## ⚡ 2026-09-30 — the app as an .exe for your coworker (you build it at work)
+## ⚡ 2026-09-30 — the app as an .exe for your coworker (you build it at work) — RETIRED 2026-12-17
+
+**Do not run this section.** No coworker ever got the app, so the build, its script and its
+self-check were deleted on 2026-12-17 (TRACKER K8). Kept only as the record.
 
 Nothing here changes how YOU run the app: you keep `git pull` + `run_v6.bat`. This makes a second
 copy of the app, as a folder with `LaserTrimAnalyzer.exe` in it, that runs on a computer with no

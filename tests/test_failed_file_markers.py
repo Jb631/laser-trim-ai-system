@@ -52,8 +52,6 @@ SAMPLES = Path(__file__).resolve().parents[1] / "Work Files" / "Sample_Base_2026
 
 
 # ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
 
 def _db(tmp_path, name="failed_markers.db") -> DatabaseManager:
     return DatabaseManager(tmp_path / name)
@@ -154,8 +152,6 @@ def _error_result(proc, path):
 
 
 # ---------------------------------------------------------------------------
-# (a) population A — a smoothness file that raises is recorded with its reason
-# ---------------------------------------------------------------------------
 
 def test_smoothness_failure_is_recorded_with_its_reason(tmp_path, monkeypatch):
     p = _os_path(tmp_path)
@@ -192,8 +188,6 @@ def test_smoothness_failure_is_not_offered_next_run(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (b) the same for a final-test parse failure
-# ---------------------------------------------------------------------------
 
 def _ft_path(tmp_path) -> Path:
     p = (tmp_path / "Test Station" / "1844205"
@@ -223,8 +217,6 @@ def test_final_test_failure_is_recorded_and_skipped(tmp_path, monkeypatch):
     assert _classify_next_run(db, monkeypatch, p) == "processed"
 
 
-# ---------------------------------------------------------------------------
-# (c) population B — a trim ERROR keeps its success=False row AND gets a marker
 # ---------------------------------------------------------------------------
 
 def test_trim_error_keeps_its_row_and_gains_a_marker(tmp_path, monkeypatch):
@@ -292,8 +284,6 @@ def test_trim_error_row_is_still_a_retryable_error_row(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (d) transient failures are never marked
-# ---------------------------------------------------------------------------
 
 def test_transient_classifier():
     from laser_trim_analyzer.core.processor import Processor
@@ -354,8 +344,6 @@ def test_a_locked_trim_file_is_not_marked(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (e) a marked file that CHANGED on disk is offered again
-# ---------------------------------------------------------------------------
 
 def test_a_changed_file_is_offered_again(tmp_path, monkeypatch):
     p = _os_path(tmp_path)
@@ -378,8 +366,6 @@ def test_a_changed_file_is_offered_again(tmp_path, monkeypatch):
         "half-written export self-heal without anyone pressing anything")
 
 
-# ---------------------------------------------------------------------------
-# (f) the retry clears failure markers ONLY
 # ---------------------------------------------------------------------------
 
 def _plain_skip(db, path: Path, reason=None):
@@ -491,8 +477,6 @@ def test_deleting_the_error_record_re_offers_the_file(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (g) two rows for one path break nothing
-# ---------------------------------------------------------------------------
 
 def test_two_rows_for_one_path_do_not_break_the_recording_path(tmp_path,
                                                                monkeypatch):
@@ -543,8 +527,6 @@ def test_two_rows_for_one_path_do_not_break_the_recording_path(tmp_path,
 
 
 # ---------------------------------------------------------------------------
-# never silent: the line HOME shows and the button Settings offers
-# ---------------------------------------------------------------------------
 
 def test_the_notice_wording():
     from laser_trim_analyzer.core.ingest_run import unreadable_notice
@@ -566,85 +548,3 @@ def test_unreadable_count_survives_an_old_database():
             raise RuntimeError("no such column")
 
     assert unreadable_count(_Broken()) == 0
-
-
-def test_home_shows_the_line_only_when_there_is_something_to_say(make_app,
-                                                                 monkeypatch):
-    app = make_app()
-    page = app.page_container.get_page("home")
-
-    monkeypatch.setattr(type(app.db), "count_failed_file_markers",
-                        lambda self: 0, raising=False)
-    page.reload_now()
-    app.update_idletasks()
-    assert page._unreadable_label.cget("text") == ""
-    assert not page._unreadable_label.winfo_ismapped()
-
-    monkeypatch.setattr(type(app.db), "count_failed_file_markers",
-                        lambda self: 178, raising=False)
-    page.reload_now()
-    app.update_idletasks()
-    said = page._unreadable_label.cget("text")
-    assert "178 files" in said and "Retry unreadable files" in said
-
-
-def test_settings_offers_the_retry_and_reports_what_it_cleared(make_app,
-                                                               monkeypatch):
-    import customtkinter as ctk
-    from tkinter import messagebox
-    from laser_trim_analyzer.gui.v6.sections import database_cleanup
-
-    app = make_app()
-    monkeypatch.setattr(type(app.db), "count_failed_file_markers",
-                        lambda self: 178, raising=False)
-    cleared = []
-    monkeypatch.setattr(type(app.db), "reset_failed_file_markers",
-                        lambda self: cleared.append(1) or 178, raising=False)
-    asked = []
-    monkeypatch.setattr(messagebox, "askyesno",
-                        lambda title, text: asked.append(text) or True)
-
-    frame = ctk.CTkFrame(app)
-    try:
-        database_cleanup.build_database_cleanup_section(frame, app.theme, app)
-        button = _find_button(frame, "Retry unreadable files")
-        assert button is not None, "Settings offers no way back"
-        button.invoke()
-        _settle(app, until=lambda: cleared and _said(frame, "178"))
-        assert asked and "178" in asked[0], asked
-        assert cleared == [1]
-        assert _said(frame, "178"), [w.cget("text") for w in _walk(frame)
-                                     if isinstance(w, ctk.CTkLabel)]
-    finally:
-        frame.destroy()
-
-
-def _walk(widget):
-    yield widget
-    for child in widget.winfo_children():
-        yield from _walk(child)
-
-
-def _find_button(root, text):
-    import customtkinter as ctk
-    for w in _walk(root):
-        if isinstance(w, ctk.CTkButton) and w.cget("text") == text:
-            return w
-    return None
-
-
-def _said(root, text):
-    import customtkinter as ctk
-    return any(isinstance(w, ctk.CTkLabel) and text in (w.cget("text") or "")
-               for w in _walk(root))
-
-
-def _settle(app, until, seconds=5.0):
-    """Let the worker threads finish and their posted callbacks run."""
-    import time
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        app.update()
-        if until():
-            return
-        time.sleep(0.02)

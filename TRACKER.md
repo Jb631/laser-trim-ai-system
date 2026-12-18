@@ -8,6 +8,12 @@ Last updated: 2026-12-16
 
 ## ▶ Where things stand (Claude, 2026-12-17)
 
+**Latest, 2026-12-17 evening (K8):** one app in the code. The V6 screens and the .exe packaging
+are deleted -- you said no coworker ever got the app, and that was the only reason they stayed.
+`python -m src` (`run_new.bat`) is unchanged for you; `--v6` now says the old screens are retired
+and opens the app. The new unit window prints why no offset rescues a failing unit, which V6 said
+and the new screens had dropped. What did not come across is listed under K8.
+
 **New on 2026-12-16 — section K, the upgrade.** You said "i reply on this app for yeild data and
 after tonight im concerned my data im using for reports is not correct", then set the goal:
 complete the app upgrade. The order is yield first, screens second. **K1 is done:** every yield
@@ -1329,7 +1335,44 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         rule, so they were not carried over as they were; their library functions
         (`export/excel.export_executive_summary`, `export/trends_pdf`) are left untouched.
 
-## I. The app as an .exe for a coworker — James, 2026-09-30
+- [ ] **K8. The V6 screens and the packaging retired** (James, 2026-12-17: "im the only one who
+      uses the app, no coworker ever got the app" -- the .exe was the one reason they stayed).
+      - [x] What the app's screens took from V6 moved out of it first, unchanged: a unit chart's
+        grading and loading (`core/unit_track`), the date formatter (`core/formats`), the fonts
+        (`gui/qt/fonts`). Then `gui/v6`, `gui/widgets/chart.py`, `packaging/`,
+        `scripts/build_exe.ps1`, `build_icons.py`, `render_pages.py` and `ui_stall_probe.py` were
+        deleted, with customtkinter from the pinned set. `python -m src --v6` says the V6 screens
+        are retired and opens the app; `--check` is gone with the build it checked;
+        `selfcheck.py` keeps only the start-up library check. The database rule for a copy carried
+        to another computer (I1) stays: the work database comes home and goes back.
+      - [x] About 900 tests that drove only the V6 screens or the build went with them (3,524 →
+        about 2,600). Rule tests that only reached their rule through a V6 screen were kept and
+        pointed at the rule: the backlog upload (`core/backlog`), a rotated unit's grading
+        (`core/unit_track`), trained predictors on another computer, "no screen says Dashboard"
+        (the app's screens now). No test opens a Tk window any more: the gate cannot take the Mac's
+        focus (`tests/test_qt_pages.py` pins that nothing imports Tk).
+      - [x] Found while moving it: V6's unit window said WHY no offset could rescue a failing unit
+        ("Why offset can't fix this: clearing point #3 needs ..."), and the new unit window had
+        dropped the sentence. It prints it again under the chart, trim and final test, and the
+        station-disagreement note on a final test (`tests/test_qt_unit_chart_note.py`).
+      - [x] Sweeps: `app_qa_sweep.py` lost its V6 screen checks (its overview, money, status bar,
+        screen counts, drift tab and packaging checks); the dollars and the plant page were already
+        held by the new-screens check. Its glosses now pin the app's own decoder lines -- each made
+        to fail first. `chart_qa_render_all.py` renders what the app draws: a unit's chart through
+        the unit window's own function (held to it by `tests/test_finish_pass_pages.py`) and every
+        page off-screen. `--only` names: `new-screens`, `quality-lines`, `inactive`, `config`.
+      - [ ] The executive summary workbook on the unit rule (V5's Dashboard "Export Summary" and the
+        Trends PDFs, dropped in K7, rested on file-level figures).
+      - Not carried over, say if you want any back: V6's drift tab, SPC lot chart, company trend
+        chart and mini trends (the new screens show yield by month and a chart per measurement
+        instead); the Model page's "PDF of many units" (one unit's chart saves on its own); and the
+        Units list does not show a failed file's reason (it says "no: failed to read").
+
+## I. The app as an .exe for a coworker — James, 2026-09-30 — RETIRED 2026-12-17
+
+**Closed (K8):** "im the only one who uses the app, no coworker ever got the app". The build, its
+check and the packaged-only rules (I2-I4) were deleted; I1 stays, for the work database carried
+home and back. Kept below as the record.
 
 A coworker needs the app — "Look and analyse only"; if she processes, "just the daily files, not
 large batches". James copies what she needs onto her computer himself: "i dont want her reading my
@@ -1360,7 +1403,7 @@ beside it by hand; no special variant and no data-copying machinery. His own dep
       `scripts\build_exe.ps1` installs PyInstaller if missing, builds, stamps `build_info.txt`, runs
       the check, and copies no data. The customer-value guard reads `.spec` files since 2026-09-30
       (its own test caught that it did not, once the build file was tracked).
-- [ ] **I5 · The first Windows build — James.** Everything in I4 was written on the Mac. NOT
+- [ ] ~~**I5 · The first Windows build — James.**~~ *Withdrawn 2026-12-17 (K8): no build.* Everything in I4 was written on the Mac. NOT
       VERIFIED until this runs: the PowerShell script (never parsed or run); the build file against
       a real PyInstaller (it ran only against stand-ins); PyInstaller's handling of matplotlib, Tk,
       numpy, scipy, scikit-learn and pandas on the laptop's Python; the packaged window itself; what
@@ -1446,7 +1489,7 @@ beside it by hand; no special variant and no data-copying machinery. His own dep
       645-file gate is unchanged. It is LATENT, not active; it is fixed because the rebuild runs
       this code over ~151,000 final-test records rather than 608. Both branches are pinned by tests
       that go red when reverted.
-- [ ] **H4 · Retire V5?** It holds nothing V6 lacks; it stays until James says.
+- [x] **H4 · Retire V5?** Retired 2026-12-17 (K7), and V6 after it (K8).
 
 ## Parked — real, not scheduled
 

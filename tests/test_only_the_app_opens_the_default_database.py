@@ -21,8 +21,6 @@ import os
 import sqlite3
 import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -236,40 +234,6 @@ def _production_wiring(monkeypatch, tmp_path):
     return default
 
 
-def test_the_v6_entry_point_opens_the_configured_database(monkeypatch, tmp_path):
-    """`python -m src --v6` (the coworker's packaged build) -> main(): the switch goes on
-    before the app is built, and the real V6App opens config.database.path -- not a stand-in."""
-    import laser_trim_analyzer.gui.v6.app as v6_mod
-    from laser_trim_analyzer.__main__ import main
-
-    default = _production_wiring(monkeypatch, tmp_path)
-    before = set(threading.enumerate())
-    seen = {}
-
-    def _first_moments_then_close(app):
-        """What mainloop would do first -- let HOME's loaders finish on the database the app
-        just opened -- then close the window instead of waiting for a user."""
-        app.withdraw()
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            app.update()
-            if not [t for t in threading.enumerate() if t not in before and t.is_alive()]:
-                break
-            time.sleep(0.02)
-        seen["path"] = Path(app.db.get_database_path())
-        seen["allowed"] = mgr._default_database_allowed
-        seen["global"] = mgr._db_manager is app.db
-        app.destroy()
-
-    monkeypatch.setattr(v6_mod.V6App, "run", _first_moments_then_close)
-    monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer", "--v6"])
-    main()
-    assert seen["path"] == default
-    assert seen["allowed"] is True
-    assert seen["global"], "the app and the processor would be on different databases"
-    assert "analysis_results" in _tables(default)
-
-
 def test_the_default_entry_point_turns_the_switch_on_before_the_new_screens_ask(monkeypatch, tmp_path):
     """`python -m src` (run_new.bat, launch_new.command): the new screens. Their window reaches
     the database through `get_database()`; the stand-in does exactly that, as run() would."""
@@ -290,12 +254,22 @@ def test_the_default_entry_point_turns_the_switch_on_before_the_new_screens_ask(
     assert seen["path"] == default
 
 
-def test_make_app_opens_the_database_it_is_handed_with_the_switch_off(make_app, tmp_path):
-    """The tests' own construction path: an explicit, injected database needs no switch."""
-    assert mgr._default_database_allowed is False
-    app = make_app("proof.db")
-    assert Path(app.db.get_database_path()) == tmp_path / "proof.db"
-    assert "analysis_results" in _tables(tmp_path / "proof.db")
+def test_asking_for_the_retired_v6_screens_says_so_and_opens_the_app(monkeypatch, tmp_path, caplog):
+    """`--v6` started the V6 screens until they were deleted (2026-12-17, K8). A shortcut that still
+    passes it gets the app, and the log says why -- never a crash, never an empty window."""
+    import logging
+    import laser_trim_analyzer.gui.qt.app as qt_app
+    from laser_trim_analyzer.__main__ import main
+
+    _production_wiring(monkeypatch, tmp_path)
+    ran = []
+    monkeypatch.setattr(qt_app, "run", lambda config: ran.append(config) or 0)
+    monkeypatch.setattr(sys, "argv", ["laser_trim_analyzer", "--v6"])
+    with caplog.at_level(logging.WARNING, logger="laser_trim_analyzer.__main__"):
+        with pytest.raises(SystemExit) as stop:
+            main()
+    assert stop.value.code == 0 and len(ran) == 1
+    assert "The V6 screens were retired on 2026-12-17" in caplog.text
 
 
 # -------------------------------------------------------------------- scripts

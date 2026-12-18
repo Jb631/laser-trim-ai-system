@@ -9,9 +9,7 @@ Final Test folder, and HOME's one-click ingest walks them in exactly that
 order. So order preservation is a tested contract, not an accident of the
 storage format.
 """
-from pathlib import Path
 
-import pytest
 
 from laser_trim_analyzer.config import (
     Config,
@@ -163,86 +161,3 @@ def test_missing_ingest_folders_reports_only_the_broken_ones(tmp_path):
 
 def test_missing_ingest_folders_empty_list_is_empty():
     assert missing_ingest_folders([]) == []
-
-
-# ---- Task 4: the Settings section -----------------------------------------
-
-def _section(app, tk_root):
-    from laser_trim_analyzer.gui.v6.sections.ingest_folders import (
-        build_ingest_folders_section,
-    )
-    from laser_trim_analyzer.gui.v6.theme import ThemeManager
-    import customtkinter as ctk
-    parent = ctk.CTkFrame(tk_root)
-    return build_ingest_folders_section(parent, theme=ThemeManager(), app=app)
-
-
-class _StubApp:
-    def __init__(self, config, tmp_path):
-        self.config = config
-        self._saved_to = tmp_path / "config.yaml"
-
-    def save(self):
-        self.config.save(self._saved_to)
-
-
-def test_settings_page_has_an_ingest_folders_card(make_app):
-    """Sentence case since facelift step 2 ruling 3 (2026-09-24): 'Ingest folders', not
-    'Ingest Folders' -- see test_spec3d_settings.py::test_settings_page_has_six_cards for the
-    full order/expanded-state pin."""
-    app = make_app()
-    page = app.page_container.get_page("settings")
-    titles = [c._title.cget("text") for c in page._cards]
-    assert any("Ingest folders" in t for t in titles), titles
-
-
-def test_section_add_remove_reorder_writes_through_to_config(tk_root, tmp_path,
-                                                             monkeypatch):
-    cfg = Config()
-    cfg_path = tmp_path / "config.yaml"
-    monkeypatch.setattr(Config, "save", lambda self, path=None: None)
-
-    class _App:
-        config = cfg
-    sec = _section(_App(), tk_root)
-
-    assert sec.add_folder("/laser/one") is None          # None == accepted
-    assert sec.add_folder("/laser/two") is None
-    assert sec.paths() == ["/laser/one", "/laser/two"]
-    # Duplicate comes back as a message the user can read, and changes nothing.
-    msg = sec.add_folder("/laser/one/")
-    assert msg and "already" in msg.lower()
-    assert sec.paths() == ["/laser/one", "/laser/two"]
-    sec.move(1, -1)
-    assert sec.paths() == ["/laser/two", "/laser/one"]
-    sec.remove(0)
-    assert sec.paths() == ["/laser/one"]
-    assert cfg.ingest.folders == ["/laser/one"]
-
-
-def test_section_reports_a_missing_folder_without_refusing_it(tk_root, tmp_path,
-                                                              monkeypatch):
-    """An offline share is still a configured folder. Adding it must WORK and
-    say it is unreachable — silently dropping it is how a batch quietly
-    processes two of three folders."""
-    monkeypatch.setattr(Config, "save", lambda self, path=None: None)
-
-    class _App:
-        config = Config()
-    sec = _section(_App(), tk_root)
-    gone = str(tmp_path / "offline")
-    assert sec.add_folder(gone) is None
-    assert sec.paths() == [gone]
-    status = sec.status_text()
-    assert "1 folder" in status
-    assert "unreachable" in status.lower() or "not found" in status.lower()
-
-
-def test_section_empty_state_says_so(tk_root, monkeypatch):
-    monkeypatch.setattr(Config, "save", lambda self, path=None: None)
-
-    class _App:
-        config = Config()
-    sec = _section(_App(), tk_root)
-    assert sec.paths() == []
-    assert "no folders" in sec.status_text().lower()

@@ -11,7 +11,6 @@ DESIGN DECISION: Self-contained deployment
 """
 
 import os
-import sys
 from pathlib import Path, PureWindowsPath
 from typing import Optional, List, Dict
 from dataclasses import dataclass, field
@@ -42,8 +41,8 @@ def _is_foreign_absolute_db_path(raw: str) -> bool:
 def _database_on_this_computer(configured: Path, beside_app: Path, config_path) -> Path:
     """Which database an ABSOLUTE, same-OS `database.path` means on THIS computer.
 
-    The app is handed to a coworker as a folder plus a copy of `data/`, config.yaml included --
-    and that file can still hold the absolute path the database has on the computer that wrote it
+    A copy of `data/`, config.yaml included, can be carried to another computer (the work
+    database comes home to the Mac and goes back) -- and that file can still hold the absolute path the database has on the computer that wrote it
     (`C:\\dev\\laser-trim-ai-system\\data\\analysis.db`: written before `save()` learned to write
     app-relative paths, and never re-saved since). On another Windows PC that path is not foreign
     (`_is_foreign_absolute_db_path` only catches the other OS's path family), so it was left
@@ -82,32 +81,11 @@ def _database_on_this_computer(configured: Path, beside_app: Path, config_path) 
     return configured
 
 
-def _packaged_database(named: Path, beside_exe: Path, config_path) -> Path:
-    """A PACKAGED build opens only the database beside its exe -- whatever config.yaml names.
-
-    James, 2026-09-30, handing the app to a coworker with a copy of his `data` folder: "i dont
-    want her reading my db". `_database_on_this_computer` follows a configured path whose file
-    EXISTS (his own laptop must keep working from source) -- and that is exactly how a packaged
-    copy would reach his database: run on his own laptop, where `C:\\dev\\...\\analysis.db` is
-    there, or on her PC if his config ever named a share she can reach. So a packaged build never
-    follows the configured path: it uses the database beside the exe, and says at WARNING which
-    path it ignored when that is a different file. Running from source is unchanged.
-    """
-    same = (os.path.normcase(os.path.abspath(named))
-            == os.path.normcase(os.path.abspath(beside_exe)))
-    if not same:
-        logger.warning(
-            "%s names a database at %s; this is a packaged build, which only ever opens the "
-            "one beside it, %s", config_path, named, beside_exe)
-    return beside_exe
-
-
 def get_app_directory() -> Path:
     """
-    Get the application directory.
-
-    For deployed app: directory containing the executable
-    For development: project root (laser-trim-ai-system/)
+    Get the application directory: the project root (laser-trim-ai-system/), where run_new.bat
+    lives and data/ beside it. (A packaged build's exe folder was the other answer until the
+    packaging was retired on 2026-12-17.)
 
     Path from config.py:
     - config.py is in src/laser_trim_analyzer/
@@ -115,13 +93,8 @@ def get_app_directory() -> Path:
     - .parent.parent = src/
     - .parent.parent.parent = laser-trim-ai-system/ (project root)
     """
-    if getattr(sys, 'frozen', False):
-        # Running as compiled executable (PyInstaller)
-        return Path(sys.executable).parent
-    else:
-        # Running from source - go up to project root
-        # config.py -> laser_trim_analyzer -> src -> project_root
-        return Path(__file__).parent.parent.parent
+    # config.py -> laser_trim_analyzer -> src -> project_root
+    return Path(__file__).parent.parent.parent
 
 
 def ml_models_directory() -> Path:
@@ -219,7 +192,7 @@ class ActiveModelsConfig:
     # old separate Active Models + Pricing inputs. mps_models above stays the ONE
     # list every other screen reads; it is maintained as
     # sorted(set(backlog_models) | set(pinned_models)) by rebuild_active_list()
-    # in gui/v6/sections/backlog.py, called from both the upload path and the
+    # in core/backlog.py, called from both the upload path and the
     # pin-save path. The full design (the E1 brief): docs/decisions/2026-09-ledger-decisions.md.
     pinned_models: List[str] = field(default_factory=list)     # manual exceptions (the textbox)
     backlog_models: List[str] = field(default_factory=list)    # from the last backlog upload; REPLACED each upload
@@ -390,12 +363,6 @@ class Config:
                                 path_value = Path(raw_path)
                                 if not path_value.is_absolute():
                                     path_value = get_app_directory() / path_value
-                                    if getattr(sys, "frozen", False):
-                                        path_value = _packaged_database(
-                                            path_value, beside_app, config_path)
-                                elif getattr(sys, "frozen", False):
-                                    path_value = _packaged_database(
-                                        path_value, beside_app, config_path)
                                 else:
                                     # Absolute and same-OS: is it on THIS computer?
                                     path_value = _database_on_this_computer(

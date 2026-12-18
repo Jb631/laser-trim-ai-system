@@ -3,8 +3,8 @@ so nothing appears on the screen and nothing takes the keyboard. A scratch datab
 
 What is pinned here: the window's pages show the app's own figures, a list is the export's rows
 (sorted by value, narrowed by the search and by a drill-down), slow work comes back from its thread
-and a result that arrives late is dropped, a run reads new files through the one pipeline, and the
-packaged build stays what it was (the V6 screens, without Qt).
+and a result that arrives late is dropped, a run reads new files through the one pipeline, and
+there is one app in the code.
 """
 import os
 import sys
@@ -107,7 +107,7 @@ def win(qapp, tmp_path):
 
 
 def test_every_module_of_the_new_screens_imports():
-    """The packaged build's check leaves gui/qt out (it has no Qt); this is the check they get."""
+    """Every module of the app's screens imports."""
     import importlib
     names = sorted(p.stem for p in (PACKAGE / "gui" / "qt").glob("*.py") if p.stem != "__init__")
     assert {"app", "theme", "grid", "model_data", "model_page", "overview_data", "overview_page",
@@ -116,14 +116,21 @@ def test_every_module_of_the_new_screens_imports():
         importlib.import_module(f"laser_trim_analyzer.gui.qt.{name}")
 
 
-def test_the_packaged_build_stays_the_v6_screens_without_qt():
-    from laser_trim_analyzer import selfcheck
-    assert not [m for m in selfcheck.app_modules(PACKAGE) if ".gui.qt" in m]
-    assert not [n for n in selfcheck.named_imports(PACKAGE) if n.startswith(("PySide6", "shiboken6"))]
-    spec = (PACKAGE.parents[1] / "packaging" / "laser_trim_v6.spec").read_text()
-    excludes = spec.split("EXCLUDES = [", 1)[1].split("]", 1)[0]
-    for name in ("laser_trim_analyzer.gui.qt", "PySide6", "shiboken6"):
-        assert f'"{name}"' in excludes, name
+def test_there_is_one_app_in_the_code():
+    """James, 2026-12-17: "i dont want 2 or 3 apps living inside each other", and "no coworker ever
+    got the app" -- the one reason the V6 screens and the packaging stayed. They are gone, and
+    nothing in the app imports a Tk toolkit or depends on one."""
+    import re
+    root = PACKAGE.parents[1]
+    gone = [p for p in ("src/laser_trim_analyzer/gui/v6", "src/laser_trim_analyzer/gui/widgets",
+                        "src/laser_trim_analyzer/gui/pages", "src/laser_trim_analyzer/app.py",
+                        "packaging", "scripts/build_exe.ps1") if (root / p).exists()]
+    assert gone == [], gone
+    tk = [p.relative_to(PACKAGE).as_posix() for p in PACKAGE.rglob("*.py")
+          if re.search(r"^\s*(import|from)\s+(_?tkinter|customtkinter)\b", p.read_text(encoding="utf-8"), re.M)]
+    assert tk == [], tk
+    for name in ("requirements-pinned.txt", "pyproject.toml"):
+        assert "customtkinter" not in (root / name).read_text(encoding="utf-8").lower(), name
 
 
 def test_the_launcher_and_the_pinned_set_carry_the_new_screens_library():

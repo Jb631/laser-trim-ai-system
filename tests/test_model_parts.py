@@ -302,16 +302,6 @@ def test_links_made_to_the_wrong_letter_are_put_right_once(tmp_path):
 
 # ---- the V6 screens that read these numbers (no window is opened) --------------------------------
 
-@pytest.mark.parametrize("row,opens", [
-    ({"model": "6607", "names": ["6607"]}, "6607"),
-    ({"model": "8508", "names": ["8508-A", "8508-B"]}, "8508-A"),    # no file is named "8508"
-    ({"model": "7953", "names": ["7953", "7953-A", "7953-B"]}, "7953"),
-    ({"model": "6607"}, "6607"),                                     # a row from older code
-])
-def test_a_worst_models_row_opens_a_name_the_model_page_has_files_for(row, opens):
-    from laser_trim_analyzer.gui.v6.widgets.worst_models_list import row_target
-    assert row_target(row) == opens
-
 
 def test_the_model_page_says_when_its_yield_is_the_whole_models():
     from laser_trim_analyzer.core.yield_stats import counted_as_note

@@ -41,10 +41,6 @@
 # Run the app (the PySide6 screens; the ONE app since 2026-12-17)   Windows: run_new.bat   Mac: launch_new.command
 python -m src
 
-# The V6 screens -- what the coworker's packaged .exe carries (it starts them whatever it is asked).
-# No launcher: James runs one app ("i dont want 2 or 3 apps living inside each other", 2026-12-17).
-python -m src --v6
-
 # Install dependencies
 pip install -e .
 ```
@@ -55,23 +51,23 @@ pip install -e .
 
 ```
 src/laser_trim_analyzer/
-├── __main__.py          # Entry point (no flag = gui/qt; --v6 = the V6 screens)
+├── __main__.py          # Entry point: the app's screens (gui/qt)
 ├── config.py            # Configuration
 ├── core/
 │   ├── parser.py        # Trim file parser
 │   ├── final_test_parser.py  # Final Test parser
 │   ├── processor.py     # Analysis processor
 │   ├── analyzer.py      # Sigma/linearity analysis
+│   ├── unit_track.py    # A unit's chart: grading, loading, the offset sentence
+│   ├── quality_logs.py  # The quality logs (inspection, RMA, turnback, MRB)
 │   └── models.py        # Data models
 ├── database/
 │   ├── manager.py       # Database operations
 │   └── models.py        # SQLAlchemy models
 ├── gui/
-│   ├── qt/              # THE APP (PySide6): *_data.py are pure Python (no Qt) and hold every
-│   │                    #   figure; *_page.py only draw them. Never in a packaged build.
-│   ├── v6/              # The V6 (CustomTkinter) screens -- what the coworker's .exe carries
-│   └── widgets/chart.py # The matplotlib chart V6's unit chart draws with
-│                        # (the V5 screens, gui/pages + app.py, were removed 2026-12-17)
+│   └── qt/              # THE APP (PySide6): *_data.py are pure Python (no Qt) and hold every
+│                        #   figure; *_page.py only draw them. (The V5 screens and the V6
+│                        #   CustomTkinter screens were removed on 2026-12-17, K7/K8.)
 ├── ml/
 │   ├── predictor.py           # Per-model failure prediction
 │   ├── threshold_optimizer.py # Per-model threshold optimization
@@ -91,16 +87,11 @@ src/laser_trim_analyzer/
 3. **Self-contained deployment** - No external config files
 4. **Keep it simple** - Avoid over-engineering
 5. **James's own deployment stays git pull + pinned venv** (run_new.bat since
-   2026-12-17, run_v6.bat before it; James, 2026-07-16) — do not propose replacing it. **A packaged .exe exists for a
-   coworker only** (James, 2026-09-30): he builds it AT WORK with
-   `scripts\build_exe.ps1` (PyInstaller, a folder, never onefile) and hands it
-   over with a COPY of `data\analysis.db` + `data\config.yaml`. Rules that came
-   with it: a packaged build opens ONLY the database beside its exe
-   (`config._packaged_database` — "i dont want her reading my db"), parses on
-   threads (`ingest_worker.worker_count`), and checks itself with
-   `LaserTrimAnalyzer.exe --check` (`selfcheck.py`). The build copies no data and
-   makes no special variant ("i was just going to give her the app"). Nothing is
-   built or downloaded on the Mac. Steps: `BRING_TO_WORK.md`, 2026-09-30.
+   2026-12-17, run_v6.bat before it; James, 2026-07-16) — do not propose replacing it.
+   **James is the only user** (2026-12-17: "im the only one who uses the app, no coworker
+   ever got the app"). The coworker .exe, its build script and its self-check were deleted
+   that day (K8); do not bring packaging back unless he asks. A copy of `data\` carried to
+   another computer still opens the database beside the app (`config._database_on_this_computer`).
 
 ### The test suite is the gate (2026-09-20)
 
@@ -108,8 +99,9 @@ src/laser_trim_analyzer/
 
 **The suite was never slow — it HUNG**, at >100% CPU, which looks identical to slow. The cause was a
 session-scoped `tk_root` fixture leaving two or three live CTk roots in one process, so `update()`
-never returned. Fixed 2026-09-20 (`7d8a91e`); `tk_root` is function-scoped and must stay that way.
-The whole suite is now ~1,800 tests in about three minutes, so **run all of it** — a hand-picked file
+never returned. Fixed 2026-09-20 (`7d8a91e`); since 2026-12-17 (K8) there is no Tk in the app or its
+tests at all, and the new screens' tests draw off-screen, so a gate run no longer takes the Mac's
+focus. The whole suite is about 2,600 tests in a few minutes, so **run all of it** — a hand-picked file
 list is what let two broken tests reach `main` on 2026-09-20. `run_test_gate.py` runs one file per
 process with a hard time limit (a hang is killed and named), reads counts from junit, and treats a
 file that collected nothing as a FAILURE.
@@ -139,8 +131,10 @@ by accident in one night before the refusal existed):
 
     cp data/analysis.db /tmp/qa_copy.db
 1. `python scripts/chart_qa_render_all.py qa_output /tmp/qa_copy.db` —
-   renders every v6 chart across a real-data variant matrix (dense/sparse/
-   single/stale models, fail-heavy and multi-track units resolved by query).
+   renders what the app draws: a unit's chart through the unit window's own
+   function (fail-heavy, every track of a multi-track unit, one with its final
+   test beside it, a failing final test — all resolved by query) and every page
+   off-screen, five real-data model variants. No window opens.
    INSPECT the output PNGs; don't just check it ran. Both harnesses write to
    `qa_output/` (gitignored) — a sweep must never leave modified tracked
    files behind.
@@ -151,7 +145,9 @@ by accident in one night before the refusal existed):
 Weak assertions are forbidden in the sweeps: a check that can pass on an
 ERROR result is a bug (that exact pattern let a missing dependency read as
 green once). New features get a sweep entry in the same commit.
-5. **UI thread discipline** - workers NEVER call Tk; post via gui/v6/ui_dispatch
+5. **UI thread discipline** - workers never touch a widget; slow work goes through
+   `MainWindow.background(work, then)` and comes back on the window's thread through a
+   queued Qt signal (`gui/qt/app._Bridge`)
 6. **Domain rule** - linearity is the zero-tolerance customer disposition;
    sigma is an internal drift-watch signal, never a rejection
 7. **Final-test grading** (James, 2026-09-13) - the disposition is the APP's
@@ -203,20 +199,22 @@ green once). New features get a sweep entry in the same commit.
 ### V5 — Released (tag `v5.0.0`, 2026-04-16)
 `pyproject.toml` is at `version = "5.0.0"`. Main has continued past the tag with bugfixes, drift-tab redesign, and Trends consolidation work.
 
-**One app (K7, 2026-12-17):** `python -m src` IS the new screens; the V5 screens and the classic
-launchers are gone ("i dont want 2 or 3 apps living inside each other"). Settings carries every
-classic tool, and the quality logs are read in (one file each, `core/quality_logs`). The V6 code
-stays only because the coworker's .exe is built from it (`--v6`, no launcher).
+**One app (K7/K8, 2026-12-17):** `python -m src` IS the new screens; the V5 screens, the V6
+screens, the classic launchers and the .exe packaging are gone ("i dont want 2 or 3 apps living
+inside each other"; "no coworker ever got the app"). Settings carries every classic tool, and the
+quality logs are read in (one file each, `core/quality_logs`). No test opens a Tk window.
 
 **The new screens (K5, 2026-12-16):** `gui/qt` — Overview, Model, Findings, Process, Settings in
 PySide6, on the same rules and the same database as V6 (`python -m src`). Rules that came with
 them: a page's figures live in a pure-Python data layer (`model_data.py`, `overview_data.py` — no
 Qt, tested without a window); slow work runs on a thread and comes back through a queued Qt signal
 (`app._Bridge`), never touching a widget from the worker; tests drive the pages with
-`QT_QPA_PLATFORM=offscreen` (no window, no focus steal); the packaged .exe does not carry them
-(`selfcheck.NOT_IN_A_BUILD`). Since K7 their Settings carries the maintenance tools too.
+`QT_QPA_PLATFORM=offscreen` (no window, no focus steal). Since K7 their Settings carries the
+maintenance tools too.
 
-**Before that:** V6 is feature-complete per the 2026-08-29 app-shape spec (FOCUS · INVESTIGATE stats table · HOME/shell, all shipped) — see `BRING_TO_WORK.md`. The trim-vs-FT overlay is in V6 (2026-08-31) and Fix Missing Tracks lives in V6 Settings, so V5 no longer held anything V6 lacked; James retired it on 2026-12-17 (K7) and its code is gone. Remaining: work-machine data scripts per BRING_TO_WORK. (LTS3 validation is DONE — 547 real System C files processed through 2026-08-19 with 0 errors; verified 2026-09-18.) Older plans live in git history at `4c6ebd8` under `archive/completed_docs/`.
+**Before that:** V6 (CustomTkinter) was the daily app from 2026-08-29 until the new screens
+replaced it; its code was removed on 2026-12-17 (K8) and lives in git history (`c9348cc` is the
+last commit that has it). V5 went the same day (K7). Remaining: work-machine data scripts per BRING_TO_WORK. (LTS3 validation is DONE — 547 real System C files processed through 2026-08-19 with 0 errors; verified 2026-09-18.) Older plans live in git history at `4c6ebd8` under `archive/completed_docs/`.
 
 ### V4 Upgrade — Operational Analytics & Data Quality — **COMPLETE**
 **Plan/Tracker:** `git show 4c6ebd8:archive/completed_docs/UPGRADE_PLAN_V4.md` (and `UPGRADE_TRACKER.md`)

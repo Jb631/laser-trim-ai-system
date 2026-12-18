@@ -149,37 +149,3 @@ def test_the_new_overview_charges_failed_units_and_a_rows_dollars_are_its_own_fa
     assert sum(r[failed] or 0 for r in everything.sheet.rows) == 6
     # with no price loaded at all the tile says where prices come from; with none failing, $0
     assert "no unit prices loaded" in OverviewData(db, days=90, prices={}, now=NOW).tiles["money"]["small"]
-
-
-# ---- the V6 Overview -------------------------------------------------------------------------------
-
-def test_the_v6_overview_charges_failed_units(db):
-    from laser_trim_analyzer.gui.v6 import overview_data as od
-    _seed(db)
-    _ft(db, "7009", "1", "FAIL", when=DAY)                            # final tests only: no row on the page
-    _ft(db, "7009", "1", "FAIL", when=DAY + timedelta(days=1))
-    ov = od.load_overview(db, prices={"6607": 10.0, "7009": 2.0}, cost_ratio=0.5, now=NOW)
-    assert ov.failed == {}
-    (row,) = [x for x in list(ov.cards) + list(ov.others) if x.model == "6607"]
-    assert (row.ft_fails, row.money) == (2, pytest.approx(10.0))     # 2 failed units, not 5 failed tests
-    assert ov.money_total == pytest.approx(2 * 10.0 * 0.5 + 1 * 2.0 * 0.5)       # every model, on the page or not
-    assert od.money_text(ov, row) == "$10 · 2 units failed final test"
-    assert od.money_text(ov, od.Card(model="A", reason="", money=None, ft_fails=1)) == "no price · 1 unit failed final test"
-
-
-def test_a_v6_row_that_is_one_cup_of_a_model_says_where_its_final_test_is_counted(db):
-    """A cup or track is trimmed on its own (its own row), but final test is counted on the assembled
-    unit, under the model. The cup's row neither takes the model's failed units (two cups would each
-    carry them) nor says "no price" for a model that has one: it says where they are counted."""
-    from laser_trim_analyzer.gui.v6 import overview_data as od
-    for shop in (1, 2):
-        _trim(db, "7953-A", shop, "PASS", day=DAY)
-        _trim(db, "7953-B", shop, "PASS", day=DAY)
-    _ft(db, "7953", "1", "FAIL", when=DAY - timedelta(days=1))
-    ov = od.load_overview(db, prices={"7953": 10.0}, cost_ratio=0.5, now=NOW)
-    assert ov.failed == {}
-    cups = sorted((x for x in list(ov.cards) + list(ov.others) if x.model.startswith("7953")), key=lambda x: x.model)
-    assert [x.model for x in cups] == ["7953-A", "7953-B"]
-    assert [(x.ft_fails, x.money) for x in cups] == [(0, None), (0, None)]
-    assert ov.money_total == pytest.approx(5.0)                       # charged once, under the model
-    assert [od.money_text(ov, x) for x in cups] == ["counted under 7953"] * 2

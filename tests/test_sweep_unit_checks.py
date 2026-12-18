@@ -3,8 +3,9 @@ cannot fail proves nothing).
 
 scripts/app_qa_sweep.check_units_by_model_on_database holds the letters rule, the final-test links
 and final-test units to its own SQL and its own statement of the rules. Each test below breaks ONE
-rule in the app and asserts the check that owns it turns red. The sweep stubs tkinter at import,
-so it runs in a subprocess (tests/test_sweep_db_checks.py's runner); no window is opened.
+rule in the app and asserts the check that owns it turns red. The sweep sets the app's
+database globals and matplotlib's backend at import, so it runs in a subprocess
+(tests/test_sweep_db_checks.py's runner); no window is opened.
 """
 import sys
 from datetime import datetime, timedelta

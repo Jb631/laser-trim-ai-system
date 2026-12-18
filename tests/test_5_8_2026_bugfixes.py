@@ -18,8 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
 # ---------------------------------------------------------------------------
-# #1: defer() chaining no longer crashes the light_load export path.
-# ---------------------------------------------------------------------------
 def test_light_load_query_does_not_crash():
     """Build the same loader option chain the fixed code uses and confirm
     SQLAlchemy accepts it. Reproduces the exact API call that crashed in
@@ -119,55 +117,3 @@ def test_get_historical_data_light_load_returns_rows(tmp_path):
     track = rows[0].tracks[0]
     assert track.sigma_gradient == 0.012
     assert track.linearity_spec == 0.01
-
-
-# ---------------------------------------------------------------------------
-# #5: chart constrains y-axis to the non-excluded data range.
-# ---------------------------------------------------------------------------
-def test_chart_ylim_excludes_outlier_at_zero_volts():
-    """Reproduces the 8492 case: the last data point drops to 0V and is
-    excluded. The chart should NOT scale to include it — pre-fix it did,
-    compressing the real data into an unreadable thin band.
-    """
-    from laser_trim_analyzer.gui.widgets.chart import ChartWidget
-    import customtkinter as ctk
-
-    root = ctk.CTk()
-    try:
-        chart = ChartWidget(root)
-        n = 50
-        positions = [i * 0.1 for i in range(n)]
-        # Real data oscillates in ±0.001 — tiny.
-        trimmed_errors = [0.001 if i % 2 else -0.001 for i in range(n)]
-        # Last point is the outlier at -10V (a "drops to 0 volts" failure
-        # that's been excluded by spec).
-        trimmed_errors[-1] = -10.0
-
-        upper = [0.005] * n
-        lower = [-0.005] * n
-
-        chart.plot_error_vs_position(
-            positions=positions,
-            trimmed_errors=trimmed_errors,
-            upper_limits=upper,
-            lower_limits=lower,
-            offset=0.0,
-            k=0.0,
-            excluded_points=[n - 1],
-        )
-
-        ax = chart.figure.axes[0]
-        y_lo, y_hi = ax.get_ylim()
-        # The outlier sits at -10V. If the axis extends below -1V the
-        # autoscale included the excluded point — bug not fixed.
-        assert y_lo > -1.0, (
-            f"y-axis lower bound {y_lo:.4f} reaches the excluded outlier "
-            f"at -10V — chart is still autoscaling over excluded points"
-        )
-        # Real data + spec is ±0.005; allow generous headroom but not
-        # multiple orders of magnitude.
-        assert y_hi - y_lo < 0.1, (
-            f"y-range {y_hi - y_lo:.4f} is too wide for ±0.005 spec data"
-        )
-    finally:
-        root.destroy()

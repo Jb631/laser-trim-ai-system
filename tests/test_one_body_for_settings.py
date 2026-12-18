@@ -28,23 +28,6 @@ def test_the_shared_tools_load_without_any_screen_toolkit():
     assert r.stdout.strip() == ""
 
 
-def test_the_classic_screens_call_the_same_functions():
-    import laser_trim_analyzer.core.backlog as core_backlog
-    import laser_trim_analyzer.core.maintenance as core_maint
-    import laser_trim_analyzer.gui.v6.sections.backlog as v6_backlog
-    import laser_trim_analyzer.gui.v6.sections.database_cleanup as v6_cleanup
-    import laser_trim_analyzer.gui.v6.sections.per_model_specs as v6_specs
-    import laser_trim_analyzer.gui.v6.sections.alert_thresholds as v6_alerts
-    from laser_trim_analyzer.ml import drift_types
-    assert v6_backlog.apply_backlog is core_backlog.apply_backlog
-    assert v6_backlog._apply_parsed_backlog is core_backlog.apply_parsed_backlog
-    assert v6_backlog._summary_from_config is core_backlog.summary_from_config
-    assert v6_backlog.rebuild_active_list is core_backlog.rebuild_active_list
-    assert v6_specs.build_spec_save_data is core_maint.build_spec_save_data
-    assert v6_cleanup.build_cleanup_options is core_maint.build_cleanup_options
-    assert v6_alerts.METRIC_GLOSS is drift_types.METRIC_GLOSS
-
-
 def test_an_upload_label_says_its_day_the_apps_way():
     from laser_trim_analyzer.core.backlog import source_on_screen
     assert source_on_screen("Backlog 01-02-26.xls · uploaded 2026-01-04") == "Backlog 01-02-26.xls · uploaded 4 Jan 2026"

@@ -20,9 +20,8 @@ Settings → Backlog, where one open-order upload sets each model's price. A mod
 with no loaded price is counted and NAMED (never charged at $0, never dropped):
 add a price and its dollars light up.
 
-Who reads this: the new Overview (gui/qt/overview_data), the V6 Overview
-(gui/v6/overview_data) and the V6 "this week's priorities" panel
-(compute_cost_priorities, below).
+Who reads this: the Overview (gui/qt/overview_data). compute_cost_priorities, below, fed the
+V6 "this week's priorities" panel, retired with the V6 screens on 2026-12-17.
 """
 import logging
 import math

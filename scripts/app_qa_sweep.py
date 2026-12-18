@@ -24,40 +24,8 @@ from pathlib import Path
 
 import _db_guard
 
-# ---- headless stubs (same technique as chart_qa_render_all) -----------------
 import matplotlib
-matplotlib.use("Agg")
-_ctk = types.ModuleType("customtkinter")
-class _W:
-    def __init__(self, *a, **k): pass
-    def __getattr__(self, n): return lambda *a, **k: None
-for _n in ("CTk", "CTkFrame", "CTkLabel", "CTkButton", "CTkEntry", "CTkFont",
-           "CTkScrollableFrame", "CTkComboBox", "CTkOptionMenu", "CTkTextbox",
-           "CTkCheckBox", "CTkProgressBar", "CTkToplevel", "CTkCanvas",
-           "CTkSegmentedButton", "CTkImage", "CTkSlider", "CTkTabview",
-           "BooleanVar", "StringVar", "IntVar", "DoubleVar"):
-    setattr(_ctk, _n, type(_n, (_W,), {}))
-_ctk.set_appearance_mode = lambda *a, **k: None
-_ctk.set_default_color_theme = lambda *a, **k: None
-sys.modules["customtkinter"] = _ctk
-_tk = types.ModuleType("tkinter")
-for _n in ("Frame", "Canvas", "Variable", "StringVar", "IntVar", "DoubleVar",
-           "BooleanVar", "Toplevel", "Widget", "Label"):
-    setattr(_tk, _n, type(_n, (_W,), {}))
-_tk.TclError = type("TclError", (Exception,), {})
-sys.modules["tkinter"] = _tk
-for _s in ("filedialog", "messagebox", "ttk", "font"):
-    _m = types.ModuleType(f"tkinter.{_s}")
-    _m.__getattr__ = lambda n: (lambda *a, **k: None)
-    sys.modules[f"tkinter.{_s}"] = _m
-_tkagg = types.ModuleType("matplotlib.backends.backend_tkagg")
-class FigureCanvasTkAgg:
-    def __init__(self, figure=None, master=None): self.figure = figure
-    def get_tk_widget(self): return _W()
-    def draw(self): pass
-    def draw_idle(self): pass
-_tkagg.FigureCanvasTkAgg = FigureCanvasTkAgg
-sys.modules["matplotlib.backends.backend_tkagg"] = _tkagg
+matplotlib.use("Agg")                          # charts drawn off-screen, never a window
 
 REPO = Path(__file__).resolve().parents[1]
 # Scratch, gitignored, shared with chart_qa_render_all.py. Never a tracked
@@ -947,10 +915,8 @@ def _newest_trim_file(db, model):
 def check_inactive_models_on_database(db, raw) -> None:
     """Every model the app calls INACTIVE matches the definition, read by independent SQL (F5,
     James 2026-09-25: labelled, never hidden). The app's answers: core/activity.load_activity,
-    and what the Findings page and the Overview each hand their lists from their OWN load (the
-    Overview replaced Home's list and Triage's on 2026-10-02 -- one check for the screen that
-    shows them now). The
-    truth is its own formulation, not the app's query: every believable laser file (A/B/C, nothing
+    the one rule (the V6 Findings page and Overview, which each held their own copy, were retired
+    on 2026-12-17). The truth is its own formulation, not the app's query: every believable laser file (A/B/C, nothing
     dated more than a day ahead), "cut" read from its own tracks' statuses -- one that did not fail
     processing and is not a sweep with no cut (controller ruling, 2026-09-25) -- and the gap
     measured by SQLite's julianday arithmetic (whole gap, hours included): more than 730 days behind
@@ -960,11 +926,8 @@ def check_inactive_models_on_database(db, raw) -> None:
     sweep counted as a trim (tests/test_sweep_db_checks.py, and on the copy). No inactive model, or
     no active one, to compare is a WARN, never a PASS: a check that can pass on nothing proves
     nothing."""
-    from types import SimpleNamespace
     from laser_trim_analyzer.core.activity import load_activity
     from laser_trim_analyzer.core.model_stats import failed_processing_statuses
-    from laser_trim_analyzer.gui.v6.overview_data import load_overview
-    from laser_trim_analyzer.gui.v6.pages.findings_page import FindingsPage
     not_a_trim = ", ".join([f"'{s.name}'" for s in failed_processing_statuses()] + ["'UNTRIMMED'"])
     horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S.%f")
     failed = ", ".join(f"'{s.name}'" for s in failed_processing_statuses())
@@ -987,15 +950,6 @@ def check_inactive_models_on_database(db, raw) -> None:
              "active one", f"{len(truth)} of {len(rows)} models more than 730 days behind")
         return
     answers = {"core/activity, the rule every screen uses": load_activity(db).inactive()}
-    fp = FindingsPage.__new__(FindingsPage)
-    fp.app = SimpleNamespace(db=db)
-    answers["the Findings page's own load"] = fp._query()["inactive"]
-    overview = load_overview(db)
-    if overview.inactive is None:
-        check("inactive models: the Overview's own load works them out", False,
-              f"failed: {overview.failed}")
-    else:
-        answers["the Overview's own load"] = overview.inactive
     for who, got in answers.items():
         got = {m: (f"{d:%Y-%m-%d %H:%M:%S}" if d is not None else "no trims on record")
                for m, d in got.items()}
@@ -1004,127 +958,6 @@ def check_inactive_models_on_database(db, raw) -> None:
         check(f"inactive models: {who} match the definition by independent SQL", not wrong,
               f"{len(got)} of {len(rows)} models inactive, SQL says {len(truth)}"
               + (f"; differ: {wrong[:8]}" if wrong else ""))
-
-
-def check_overview_on_database(db, raw) -> None:
-    """The Overview's cards and pass rates, held to their definitions by INDEPENDENT reads (Graphite
-    redesign, 2026-10-02; James: "keep all 16 cards (fail rate up, or a signal moved), each with its
-    reason"):
-      * the cards are the FOCUS computation's list, then the drift detector's other flags by tier and
-        magnitude -- both computed here by calling the two engines directly, never overview_data;
-      * every card's and every "Everything else" row's units and pass % are, by this file's own SQL,
-        (PASS + WARNING) / (PASS + WARNING + FAIL) over the 90 days ending on the newest graded,
-        believable (not more than a day ahead), not-suspect trim file -- and the two together list
-        every model with such a trim in those days, once;
-      * a card with no trim to show reads its final tests by the same definition.
-    Made to FAIL first (tests/test_sweep_db_checks.py, and on the copy): suspect files counted,
-    WARNING counted as a fail, the detector's own models left off the cards. Nothing to compare is a
-    WARN, never a PASS."""
-    from laser_trim_analyzer.gui.v6 import overview_data as od
-    from laser_trim_analyzer.ml.manager import get_drifting_models
-    from laser_trim_analyzer.ml.spc import compute_focus_list
-
-    ov = od.load_overview(db)
-    check("overview: every part of the page loads", not ov.failed, f"failed: {ov.failed}")
-
-    focus = [e.model for e in compute_focus_list(db).focus]
-    flags = sorted(get_drifting_models(db), key=lambda a: (int(a.tier), a.magnitude), reverse=True)
-    expected = focus + [a.model for a in flags if a.model not in set(focus)]
-    got = [c.model for c in ov.cards]
-    if not expected:
-        warn("overview: no model is on the fail-rate list or flagged -- the cards' union is checked "
-             "on nothing")
-    else:
-        first = next((i for i, (a, b) in enumerate(zip(got, expected)) if a != b),
-                     None if len(got) == len(expected) else min(len(got), len(expected)))
-        check("overview: the cards are the fail-rate list, then the drift watch's other flags by tier",
-              got == expected,
-              f"{len(got)} cards ({len(focus)} fail-rate, {len(flags)} flagged); "
-              f"missing={sorted(set(expected) - set(got))[:6]} extra={sorted(set(got) - set(expected))[:6]}"
-              + (f"; order differs at {first}" if first is not None else ""))
-
-    horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S.%f")
-    counts = ("overall_status IN ('PASS', 'WARNING', 'FAIL') AND model IS NOT NULL"
-              " AND file_date IS NOT NULL AND file_date <= ?")
-    trims = counts + " AND (data_quality IS NULL OR data_quality <> 'suspect')"
-    newest = raw.execute(f"SELECT MAX(file_date) FROM analysis_results WHERE {trims}",
-                         (horizon,)).fetchone()[0]
-    if newest is None:
-        warn("overview: no graded trim on this copy -- its pass rates are checked on nothing")
-        return
-    day = str(newest)[:10]
-    check("overview: its clock is the newest graded, believable, unsuspect trim file",
-          ov.anchor is not None and f"{ov.anchor:%Y-%m-%d}" == day, f"app {ov.anchor} vs SQL {newest}")
-    window = " AND date(file_date) BETWEEN date(?, '-89 days') AND date(?)"
-    truth = {m: (n, 100.0 * a / n) for m, n, a in raw.execute(
-        f"SELECT model, COUNT(*), SUM(overall_status IN ('PASS', 'WARNING')) FROM analysis_results"
-        f" WHERE {trims}{window} GROUP BY model", (horizon, day, day)) if n}
-    drawn = {c.model: (c.units, c.pass_pct) for c in ov.cards if c.units and not c.final_test}
-    for r in ov.others:
-        if r.model in drawn:
-            drawn[r.model] = (-1, None)                  # listed twice: never equal to the truth
-        else:
-            drawn[r.model] = (r.units, r.pass_pct)
-    wrong = sorted(m for m in set(drawn) | set(truth)
-                   if m not in drawn or m not in truth or drawn[m][0] != truth[m][0]
-                   or drawn[m][1] is None or abs(drawn[m][1] - truth[m][1]) > 1e-9)
-    check("overview: every card's and row's units and pass % are the stated definition, by "
-          "independent SQL -- every active model once",
-          bool(truth) and not wrong,
-          f"{len(drawn)} models drawn, SQL {len(truth)}; differ: "
-          + ", ".join(f"{m} app={drawn.get(m)} sql={truth.get(m)}" for m in wrong[:4]))
-
-    # Every model on file, exactly once (re-review, 2026-10-02: models with no trim file at all --
-    # smoothness records only -- were in the Models picker and nowhere on the page). "On file" is
-    # what the Models picker can open: a laser file or a smoothness file (a name found only on final
-    # tests is a naming question, TRACKER J5). The truth is this file's own SQL; the page's four
-    # places are read from what it would draw.
-    on_file = {r[0] for r in raw.execute(
-        "SELECT model FROM analysis_results UNION SELECT model FROM smoothness_results") if r[0]}
-    places = ([c.model for c in ov.cards] + [r.model for r in ov.others]
-              + list(ov.quiet or {}) + list(ov.inactive or {}))
-    twice = sorted({m for m in places if places.count(m) > 1})
-    missing = sorted(on_file - set(places))
-    check("overview: every model on file is on the page exactly once (a card, the list, the other "
-          "models, inactive)",
-          ov.quiet is not None and ov.inactive is not None and not twice and not missing,
-          f"{len(on_file)} on file, {len(places)} placed; missing={missing[:6]} twice={twice[:6]}"
-          + ("" if ov.quiet is not None and ov.inactive is not None else "; a place is unknown"))
-
-    # The chart of each laser (James, 2026-10-04): every month and laser it draws is (PASS +
-    # WARNING) / graded over that month's believable, unsuspect files -- by this file's own SQL.
-    since = (datetime.now() - timedelta(days=od.TREND_DAYS)).strftime("%Y-%m-%d %H:%M:%S.%f")
-    sql_trend = {(p, s): (n, a) for p, s, n, a in raw.execute(
-        f"SELECT strftime('%Y-%m', file_date), system, COUNT(*),"
-        f" SUM(overall_status IN ('PASS', 'WARNING')) FROM analysis_results"
-        f" WHERE {trims} AND file_date >= ? GROUP BY 1, 2", (horizon, since))}
-    drawn_trend = {(r["period"], s): (r["total"], r["accepted"])
-                   for s, series in ((ov.trend or {}).get("by_system") or {}).items()
-                   for r in series if r["total"]}
-    if not sql_trend:
-        warn("overview: no graded trim in the chart's 12 months -- the chart by laser is checked "
-             "on nothing")
-    else:
-        off = sorted(k for k in set(sql_trend) | set(drawn_trend)
-                     if sql_trend.get(k) != drawn_trend.get(k))
-        check("overview: the yield chart by laser is each month's (PASS + WARNING) / graded, by "
-              "independent SQL",
-              ov.trend is not None and not off,
-              f"{len(drawn_trend)} month-laser points drawn, SQL {len(sql_trend)}; differ: "
-              + ", ".join(f"{k} app={drawn_trend.get(k)} sql={sql_trend.get(k)}" for k in off[:4]))
-
-    ft_cards = [c for c in ov.cards if c.final_test]
-    if not ft_cards:
-        warn("overview: no card shows final-test numbers on this copy -- that path is checked on nothing")
-    for c in ft_cards:
-        n, a = raw.execute(
-            f"SELECT COUNT(*), SUM(overall_status IN ('PASS', 'WARNING')) FROM final_test_results"
-            f" WHERE model = ? AND {counts}{window}", (c.model, horizon, day, day)).fetchone()
-        sql_pct = 100.0 * a / n if n else None
-        check(f"overview: {c.model}'s card reads its final tests by the same definition",
-              n == c.units and sql_pct is not None and c.pass_pct is not None
-              and abs(sql_pct - c.pass_pct) < 1e-9,
-              f"app {c.units} units {c.pass_pct} vs SQL {n} units {sql_pct}")
 
 
 # ---- yield per unit, by MODEL, at both stations (K2/K3, 2026-12-16) ------------------------------
@@ -1639,150 +1472,6 @@ def check_quality_lines_on_database(db, raw) -> None:
               f"{ft_units:,} units, {ft_ok:,} passed in the end; rule {f['gradeable_units']:,} and {ft_rule_ok:,}")
 
 
-def check_overview_money_on_database(db, raw, config=None) -> None:
-    """The Overview's dollars lost at final test (option B, 2026-10-04; finish item 13: the dollars
-    hidden on Company trends, on the Overview), held to the UNIT RULE with the CONFIG's prices.
-    Each failed UNIT is charged once (James, 2026-12-17) -- never each failed test:
-      * every card's and row's failed units are the unit rule's own (core/yield_stats
-        .ft_units_by_model: a model and a unit number, the last test of each kind standing) for the
-        units FIRST tested in the 90 calendar days ending on the newest graded, believable,
-        not-suspect trim file's day -- a window this file works out itself, by SQL. A row that is
-        one lettered track or cup carries none: final test is counted on the unit, under its model;
-      * its dollars are those units x its configured unit price x the cost ratio -- none for a model
-        with no price, never $0;
-      * the header's total is the FULL cost: every model with a price that has a failed unit in
-        those days, on the page or not; "N without a price" counts every model with a failed unit
-        then and no price, on the page or not;
-      * with no price loaded at all, the header asks for prices -- never "$0 lost".
-    Prices are CUSTOMER data: this prints model names and counts, never a price or a dollar figure.
-    `config` is for tests (invented prices); the sweep reads the app's own (config.get_config).
-    Made to FAIL first (tests/test_overview_data.py): every failed TEST charged, units counted over
-    a wider window, the cost ratio ignored, the total or the unpriced count taken over the page's
-    models only, an unpriced model left uncounted, "$0 lost" with no prices. Nothing to compare is
-    a WARN, never a PASS."""
-    import math
-    from laser_trim_analyzer.core.model_names import split_part
-    from laser_trim_analyzer.core.yield_stats import ft_units_by_model
-    from laser_trim_analyzer.gui.v6 import overview_data as od
-    if config is None:
-        from laser_trim_analyzer.config import get_config
-        config = get_config()
-    am = config.active_models
-    # A price belongs to the MODEL, as the unit rule spells it ("2475-08" is "2475-8"); where two
-    # names fall to one model its own spelling wins. This file's own reading, not the app's.
-    prices, own_name = {}, {}
-    for name in sorted((am.model_prices or {}), key=str):
-        try:
-            value = float(am.model_prices[name])
-        except (TypeError, ValueError):
-            continue
-        if math.isfinite(value):
-            model = split_part(str(name))[0]
-            prices.setdefault(model, value)
-            if model == str(name):
-                own_name[model] = value
-    prices.update(own_name)
-    try:
-        ratio = float(am.cost_ratio)
-    except (TypeError, ValueError):
-        ratio = 0.5
-    ov = od.load_overview(db, prices=am.model_prices, cost_ratio=am.cost_ratio)
-    if not prices:
-        warn("overview money: the config has no unit prices -- every model reads 'no price', and "
-             "the dollars are checked on nothing")
-
-    horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S.%f")
-    newest = raw.execute(
-        "SELECT MAX(file_date) FROM analysis_results WHERE overall_status IN ('PASS', 'WARNING',"
-        " 'FAIL') AND model IS NOT NULL AND file_date IS NOT NULL AND file_date <= ?"
-        " AND (data_quality IS NULL OR data_quality <> 'suspect')", (horizon,)).fetchone()[0]
-    if newest is None:
-        warn("overview money: no graded trim on this copy -- no window, the dollars are checked "
-             "on nothing")
-        return
-    if od.PART_MONEY in ov.failed or ov.money_total is None:
-        check("overview money: the dollars lost at final test could be worked out", False,
-              f"failed: {sorted(ov.failed)}")              # the parts, never a reason with values
-        return
-    if not prices:
-        # A missing input never reads as a zero. The line itself is not printed: had it said a
-        # dollar figure, the figure would be on this output.
-        line = od.header_line(ov)
-        check("overview money: with no price loaded the header asks for prices, never '$0'",
-              ov.no_prices and "$" not in line and "Settings → Backlog" in line,
-              f"no_prices={ov.no_prices}, a dollar sign in the line: {'$' in line}")
-    day = str(newest)[:10]
-    last = datetime.strptime(day, "%Y-%m-%d")
-    units = ft_units_by_model(db, last - timedelta(days=89), until=last + timedelta(days=1))
-    fails = {m: int(u["failed"]) for m, u in units.items() if u["failed"]}
-    tests = raw.execute(
-        "SELECT COUNT(*) FROM final_test_results WHERE overall_status = 'FAIL'"
-        " AND file_date IS NOT NULL AND file_date <= ?"
-        " AND date(file_date) BETWEEN date(?, '-89 days') AND date(?)",
-        (horizon, day, day)).fetchone()[0]
-    if not fails:
-        warn("overview money: no unit failed final test in the 90 days -- the dollars are checked "
-             "on nothing")
-        return
-
-    def whole(x):
-        """The unit rule's model for a row that IS a model; None for one lettered track or cup."""
-        model, letter = split_part(x.model)
-        return None if letter else model
-
-    def units_of(x):
-        return fails.get(whole(x), 0) if whole(x) else 0
-
-    items = list(ov.cards) + list(ov.others)
-    on_page = {whole(x) for x in items if whole(x)}
-    failing = [x for x in items if units_of(x)]
-    if not failing:
-        warn("overview money: no card or row has a failed unit in the 90 days -- each model's "
-             "dollars are checked on nothing", f"{len(items)} models on the page")
-    else:
-        wrong = sorted(x.model for x in items if x.ft_fails != units_of(x))
-        check("overview money: each card's and row's failed units are the unit rule's for the 90 "
-              "days -- each unit once, never each failed test",
-              not wrong,
-              f"{len(failing)} of {len(items)} models have a failed unit, "
-              f"{sum(units_of(x) for x in items):,} failed units on the page "
-              f"({sum(fails.values()):,} in all; {tests:,} failed tests by SQL in the same days); "
-              "differ: " + ", ".join(f"{x.model} app={x.ft_fails} rule={units_of(x)}"
-                                     for x in items if x.model in wrong[:6]))
-
-        def expected(x):
-            price = prices.get(whole(x)) if whole(x) else None
-            return None if price is None else units_of(x) * price * ratio
-
-        off = sorted(x.model for x in items
-                     if (expected(x) is None) != (x.money is None)
-                     or (x.money is not None and not math.isclose(x.money, expected(x),
-                                                                  rel_tol=1e-9, abs_tol=1e-9)))
-        priced = [x for x in items if whole(x) in prices]
-        check("overview money: each card's and row's dollars are its failed units x its configured "
-              "price x the cost ratio (none without a price)",
-              not off, f"{len(priced)} priced, {len(items) - len(priced)} without a price; "
-                       f"differ: {off[:8]}")
-
-    # The header: the full cost and the unpriced count, over EVERY model in the window.
-    priced_fails = {m: n for m, n in fails.items() if m in prices}
-    if not priced_fails:
-        warn("overview money: no priced model has a failed unit -- the header's total is checked "
-             "on nothing", f"{len(prices)} priced in the config")
-    else:
-        total = sum(n * prices[m] * ratio for m, n in priced_fails.items())
-        check("overview money: the header's total is every priced model's failed units x price "
-              "x the cost ratio -- on the page or not",
-              math.isclose(ov.money_total, total, rel_tol=1e-9, abs_tol=1e-6),
-              f"{len(priced_fails)} priced models failed final test, "
-              f"{len(set(priced_fails) - on_page)} of them not on the page")
-    unpriced = sorted(m for m in fails if m not in prices)
-    check("overview money: 'without a price' counts every model that failed final test with no "
-          "price -- on the page or not", ov.unpriced == len(unpriced),
-          f"app {ov.unpriced} vs the rule {len(unpriced)} ({len(set(unpriced) - on_page)} not on the "
-          f"page): {unpriced[:8]}")
-
-
 def check_drift_trust_rules(db, raw) -> None:
     """The drift watch raises no alarm the data cannot support (James, 2026-10-02: "im also
     concerned about dirty data and accuracy of the app telling me things are drifting"). On the
@@ -1793,9 +1482,8 @@ def check_drift_trust_rules(db, raw) -> None:
       3. every flagged model's worst metric has a judged lot within 90 days of the newest file;
       4. no one-sided metric is flagged while its recent lots sit on the better side.
     A rule with nothing on the copy to test it against is a WARN, never a PASS."""
-    from laser_trim_analyzer.gui.v6.widgets.drift_metrics_tab import describe_exclusions
     from laser_trim_analyzer.ml.drift_training import (
-        RESISTANCE_CEILING_OHMS, _load_samples_with_dates, drift_exclusions)
+        RESISTANCE_CEILING_OHMS, _load_samples_with_dates)
     from laser_trim_analyzer.ml.drift_types import RECENT_LOT_DAYS, WORSE_DIRECTION
     from laser_trim_analyzer.ml.lots import MEAN_AGGREGATED_METRICS, get_model_lots, judged_lots
     from laser_trim_analyzer.ml.manager import drift_reference_date, get_drifting_models
@@ -1816,9 +1504,6 @@ def check_drift_trust_rules(db, raw) -> None:
         leaked = fed & suspect_tracks
         check("drift: no reading from a file marked suspect feeds the linearity watch",
               not leaked, f"{model}: {len(suspect_tracks)} suspect tracks, {len(leaked)} fed")
-        said = describe_exclusions(drift_exclusions(db, model))
-        check("drift tab: says how many suspect readings it left out",
-              "marked suspect" in said, f"{model}: {said[:110]}")
 
     # 1b. impossible resistance
     row = raw.execute(
@@ -4950,281 +4635,6 @@ def check_track2_setup_on_database(raw) -> None:
           not bad, f"{bad[:5]}")
 
 
-# ---- the screens count what they draw; a failed load is never a zero (final review M9) --------
-# Driven headless against the database under test (always a copy): the pages' own load/apply
-# code runs on stand-in widgets, so what is checked is the real arithmetic between the cache,
-# the caption/header a person reads, and the rows the section is asked to draw.
-
-class _Recorder:
-    """A stand-in widget: remembers its text and whether it is packed, has no children and no
-    height, and accepts every other call."""
-    def __init__(self, *a, **k):
-        self.text, self.packed = "", False
-
-    def configure(self, **k):
-        if "text" in k:
-            self.text = k["text"]
-
-    def pack(self, *a, **k):
-        self.packed = True
-
-    def pack_forget(self):
-        self.packed = False
-
-    def winfo_manager(self):
-        return "pack" if self.packed else ""
-
-    def winfo_children(self):
-        return []
-
-    def winfo_height(self):
-        return 0
-
-    def __getattr__(self, name):
-        return lambda *a, **k: None
-
-
-class _ViewRecorder:
-    """Stands in for FindingsView: records the rows and options a page hands it, so a check can
-    arrange() exactly what the page handed the real view (which then draws at most
-    rows_per_group of each group, behind a "Show all")."""
-    made: list = []
-
-    def __init__(self, master, theme, **kw):
-        self.kw, self.rows, self.inactive = kw, [], {}
-        _ViewRecorder.made.append(self)
-
-    def pack(self, *a, **k):
-        pass
-
-    def set_findings(self, rows, *, inactive=None):
-        self.rows = list(rows or [])
-        self.inactive = dict(inactive or {})        # F5: which models' rows the page marks
-
-    def pack_forget(self):
-        pass
-
-    def winfo_manager(self):
-        return "pack"
-
-
-def _rows_handed(view) -> int:
-    """Rows a page handed its FindingsView, grouped the way the view groups them (arrange(), and
-    its `groups` filter). NOT the rows it draws: the view shows at most `rows_per_group` of each
-    group (3 on Home and on the Model page) behind "Show all N" -- the checks below used to call
-    this number "drawn" (re-review Minor 4, 2026-09-25)."""
-    from laser_trim_analyzer.findings import presentation as P
-    keys = view.kw.get("groups")
-    keys = None if keys is None else set(keys)
-    return sum(len(g.rows) for g in P.arrange(view.rows, include_empty=view.kw.get("include_empty", True))
-               if keys is None or g.spec.key in keys)
-
-
-def _headless_findings(db):
-    """(FindingsPage on stand-in widgets over `db`, the list its captions are written to). Its
-    yield group is what Home's "Worth changing" showed until the Overview replaced Home's content
-    (2026-10-02); "All findings", at the foot of the Overview, opens it."""
-    from types import SimpleNamespace
-    from laser_trim_analyzer.gui.v6.pages.findings_page import FindingsPage
-    from laser_trim_analyzer.gui.v6.theme import ThemeManager
-    page = FindingsPage.__new__(FindingsPage)
-    page.app = SimpleNamespace(db=db)
-    page.theme = ThemeManager()
-    page._notices, page._view, page._rows = _Recorder(), _ViewRecorder(None, None), []
-    captions: list = []
-    page.set_caption = captions.append
-    return page, captions
-
-
-class _FailingDb:
-    """`db`, except that `method` raises -- a loader forced to fail."""
-    def __init__(self, db, method):
-        self._db, self._method = db, method
-
-    def __getattr__(self, name):
-        if name == self._method:
-            def boom(*a, **k):
-                raise RuntimeError("sweep: forced failure")
-            return boom
-        return getattr(self._db, name)
-
-
-def check_screens_count_what_they_draw(db) -> None:
-    """The Findings page's "N changes worth testing" and the Model page's "Worth changing on this
-    model" count, each against the presentation layer's own arrange() of the cached findings --
-    with the groups the design doc rules for each (the Findings page's caption: yield; Model page:
-    yield, laser time, check), written here, not read from the pages -- and against the rows each
-    page actually hands its view. (Home's "N worth changing" stood here until the Overview replaced
-    Home's content, 2026-10-02: its yield list is the Findings page's, one click away.)
-
-    Falsify before trusting (2026-09-24; the Findings half 2026-10-02): make presentation.caption
-    count the yield rows wrong, or add "history" to model_page._WORTH_CHANGING_GROUPS -- each
-    FAILs its line below."""
-    import re
-    from collections import defaultdict
-    from laser_trim_analyzer.findings import presentation as P
-    from laser_trim_analyzer.gui.v6.pages import model_page
-    from laser_trim_analyzer.gui.v6.theme import ThemeManager
-    from laser_trim_analyzer.gui.v6.widgets import blocks
-
-    rows = db.get_process_findings()
-    check("screens: the database has cached findings to count", len(rows) > 0, f"{len(rows)} findings")
-    if not rows:
-        return
-    ref_yield = sum(len(g.rows) for g in P.arrange(rows, include_empty=False) if g.spec.key == "yield")
-    if not ref_yield:
-        warn("screens: no yield-group finding in the cache", "the Findings page's count is checked at zero")
-    saved_view, saved_header = model_page.FindingsView, blocks.group_header
-    try:
-        page, captions = _headless_findings(db)
-        page._apply(page._query())
-        caption = captions[-1] if captions else ""
-        m = re.search(r"([\d,]+) changes? worth testing", caption)
-        n = int(m.group(1).replace(",", "")) if m else None
-        handed = sum(len(g.rows) for g in P.arrange(page._view.rows, include_empty=False)
-                     if g.spec.key == "yield")
-        check("findings page: 'N changes worth testing' is the yield rows arrange() builds from "
-              "the cache, and the rows it hands its view", n is not None and n == ref_yield == handed,
-              f"caption={caption!r} arrange={ref_yield} handed={handed}")
-    except Exception as e:
-        check("findings page: 'N changes worth testing' is the yield rows arrange() builds from "
-              "the cache", False, f"{type(e).__name__}: {e}")
-
-    # One model, resolved by query: the most findings among models with NO analyzer error and at
-    # least one finding OUTSIDE the section's three groups (so the section's own filtering counts).
-    section = {"yield", "laser_time", "check"}
-    by_model = defaultdict(list)
-    for f in rows:
-        by_model[f.get("model")].append(f)
-    errors = db.get_process_errors()
-    candidates = sorted((m_ for m_ in by_model if m_ and m_ not in errors),
-                        key=lambda m_: (not any(P.group_key(f) not in section for f in by_model[m_]),
-                                        -len(by_model[m_]), m_))
-    if not candidates:
-        warn("screens: no error-free model with cached findings", "model-page count not checked")
-        return
-    model = candidates[0]
-    findings = db.get_process_findings(model)
-    ref_model = sum(len(g.rows) for g in P.arrange(findings, include_empty=False)
-                    if g.spec.key in section)
-    headers: list = []
-    try:
-        def spy(parent, theme, title, count, **kw):
-            headers.append((title, count))
-            return _Recorder()
-        blocks.group_header = spy
-        model_page.FindingsView = _ViewRecorder
-        _ViewRecorder.made = []
-        mp = model_page.ModelPage.__new__(model_page.ModelPage)
-        mp.theme, mp._worth_section, mp._worth_view = ThemeManager(), _Recorder(), None
-        mp._set_findings_section({"facts": db.get_process_facts(model), "findings": findings}, [])
-        shown = [c for t_, c in headers if t_ == "Worth changing on this model"]
-        handed = _rows_handed(_ViewRecorder.made[-1]) if _ViewRecorder.made else 0
-        check(f"model page: the 'Worth changing' count on {model} is the rows arrange() builds for "
-              f"its three groups, and the rows it hands its view",
-              shown == [ref_model] and handed == ref_model,
-              f"header={shown} arrange={ref_model} handed={handed} "
-              f"(groups here: {sorted({P.group_key(f) for f in findings})})")
-    except Exception as e:
-        check(f"model page: the 'Worth changing' count on {model}", False, f"{type(e).__name__}: {e}")
-    finally:
-        blocks.group_header = saved_header
-        model_page.FindingsView = saved_view
-
-
-def check_model_page_tabs() -> None:
-    """The Model page is a header over exactly four tabs, in James's order (layout C, 2026-10-02:
-    "i like c"): Summary · Units · Final test · History. Built headless through the page's own
-    build_content, with a tab view that records every tab it is asked to add; the parts that fill
-    the tabs are left out (headless, a widget that draws itself has nothing to draw on). Standalone:
-    `--only model-page`.
-
-    Falsify before trusting (2026-10-02, on a fresh copy of src/): swap the Units and Final test
-    lines in ModelPage.build_content, or add a fifth tab -- each FAILs the line below."""
-    from types import SimpleNamespace
-    from laser_trim_analyzer.gui.v6.pages import model_page
-    from laser_trim_analyzer.gui.v6.theme import ThemeManager
-
-    class _Tabs(_Recorder):
-        def __init__(self, *a, **k):
-            super().__init__()
-            self.added = []
-
-        def add(self, name):
-            self.added.append(name)
-            return _Recorder()
-
-    saved = model_page.ThemedTabView, model_page.HistoryTab
-    try:
-        model_page.ThemedTabView, model_page.HistoryTab = _Tabs, _Recorder
-        page = model_page.ModelPage.__new__(model_page.ModelPage)
-        page.theme, page.app = ThemeManager(), SimpleNamespace(db=None)
-        for name in ("_build_header_line", "_build_summary", "_build_units", "_build_final_test"):
-            setattr(page, name, lambda *a, **k: None)
-        page.build_content(_Recorder())
-        added = page._tabs.added
-        check("model page: exactly four tabs, in order -- Summary, Units, Final test, History",
-              added == ["Summary", "Units", "Final test", "History"]
-              and tuple(added) == model_page.TAB_NAMES, f"{added}")
-    except Exception as e:
-        check("model page: exactly four tabs, in order", False, f"{type(e).__name__}: {e}")
-    finally:
-        model_page.ThemedTabView, model_page.HistoryTab = saved
-
-
-def check_failed_loads_are_never_zero(db) -> None:
-    """Drive a loader to raise and read what the page would say: a failure is NAMED, never drawn
-    as "0 changes worth testing" or "0 models need a look" (final review, 2026-09-24). Home's
-    "worth changing" and "drifting now" and Triage's "Needs a look" stood here until the Overview
-    replaced them (2026-10-02): the findings half is the Findings page's, the FOCUS half the
-    Overview's heading.
-
-    Falsify before trusting (2026-10-02): in overview_data make card_count return len(cards)
-    whatever failed, or in findings_page set a caption on the failed branch -- each FAILs below."""
-    import re
-    from laser_trim_analyzer.gui.v6 import focus_data
-    from laser_trim_analyzer.gui.v6 import overview_data as od
-    from laser_trim_analyzer.gui.v6.pages import home_page
-    from laser_trim_analyzer.gui.v6.widgets import blocks
-
-    saved_banner = blocks.banner
-    banners: list = []
-    try:
-        def spy(parent, theme, text, tone="check", **kw):
-            banners.append((text, tone))
-            return _Recorder()
-        blocks.banner = spy
-        page, captions = _headless_findings(_FailingDb(db, "get_process_findings"))
-        page._apply(page._query())
-        caption = captions[-1] if captions else ""
-        named = [t_ for t_, tone in banners if tone == "check" and "sweep: forced failure" in t_]
-        check("findings page: a failed findings load is named in a banner, never "
-              "'0 changes worth testing'", "worth testing" not in caption and bool(named),
-              f"caption={caption!r} banners={[t_[:60] for t_, _tone in banners]}")
-    except Exception as e:
-        check("findings page: a failed findings load is named in a banner", False,
-              f"{type(e).__name__}: {e}")
-    finally:
-        blocks.banner = saved_banner
-
-    saved_compute = focus_data.compute_focus_list
-    try:
-        def boom(_db):
-            raise RuntimeError("sweep: forced FOCUS failure")
-        focus_data.compute_focus_list = boom
-        ov = od.load_overview(db)
-        heading = od.need_a_look(od.card_count(ov))
-        said = home_page._failure_text(ov)
-        check("overview: a failed FOCUS load is named in its banner, never '0 models need a look'",
-              od.PART_FOCUS in ov.failed and "forced FOCUS failure" in said
-              and not re.search(r"\d", heading),
-              f"heading={heading!r} banner={said[:90]!r}")
-    except Exception as e:
-        check("overview: a failed FOCUS load is named", False, f"{type(e).__name__}: {e}")
-    finally:
-        focus_data.compute_focus_list = saved_compute
-
-
 # ---- usability glosses (moved out of main() so `--only glosses` runs them alone) -----------------
 
 def _string_literals(source: str) -> list:
@@ -5264,112 +4674,38 @@ def check_usability_glosses() -> None:
     _GLOSS_KINDS is matched as a whole heading literal or as code, every other one as text inside
     a string literal -- see _gloss_present. Standalone: `--only glosses`."""
     _GLOSSES = [
-        # 2026-08-29: the σ card wall became the FOCUS list. Same obligation,
-        # new zone — say WHY a model is on the list. 2026-10-02: the FOCUS list's rows became
-        # the Overview's cards, each with its reason (overview_data.focus_reason / drift_reason).
-        # 2026-10-04: the words changed with the list's rows (James: "these little charts and %
-        # dont mean anything?") -- "Fail rate 36% → 74%" became "A recent run failed 74%" over
-        # "usually 36%". Two needles, each only in focus_parts: the signal, and what is usual.
-        ("src/laser_trim_analyzer/gui/v6/overview_data.py",
-         "A recent run", "each Overview card says why it is there (a recent run's fail rate)"),
-        ("src/laser_trim_analyzer/gui/v6/overview_data.py",
-         "usually ", "a fail-rate card says what is usual for that model, so the move can be read"),
-        ("src/laser_trim_analyzer/gui/v6/overview_data.py",
-         "still passing", "a card whose signal moved on a passing model says it is still passing"),
-        # ...and the rule itself, which the retired list stated and the first cut of the cards did
-        # not (final review of the redesign, 2026-10-02): what puts a model on one, so when it leaves.
-        ("src/laser_trim_analyzer/gui/v6/overview_data.py",
-         "runs failed more often than its own history allows",
-         "the Overview says what puts a model on a card"),
-        # 2026-09-24 (facelift step 2, T2): the three-sentence σ key moved to the Drift metrics
-        # tab, beside the numbers it explains. Layout C (2026-10-02) removed the model page's
-        # one-line key with the pills it explained; the numbers left on Summary are "Also
-        # moving"'s, and its own key says what they are.
-        ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
-         "Baseline → last lot", "model page says what 'Also moving' shows (baseline → last lot)"),
-        ("src/laser_trim_analyzer/gui/v6/widgets/drift_metrics_tab.py",
-         "historical lot medians", "drift tab explains σ in lot language (in full)"),
-        # 2026-12-16 (K1): the list counts UNITS now, so its key says which two figures the gap
-        # is between -- final trim yield and final test. This entry still read the old sentence
-        # ("Gap = Trim − FT") and went red on the first full sweep after the rewording.
-        ("src/laser_trim_analyzer/gui/v6/widgets/worst_models_list.py",
-         "Gap = final trim yield − final test", "lowest-yield list explains Gap"),
-        # 2026-09-24 (facelift step 2, T7) .. 2026-09-25 (F5): Triage's browse list explained its
-        # status word, its date and its Active scope. Its heir (2026-10-02) is the Overview: one
-        # clock named under its heading, every other active model in "Everything else", and the
-        # inactive ones labelled with their last trim.
-        ("src/laser_trim_analyzer/gui/v6/overview_data.py",
-         "newest file", "the Overview names the clock its numbers use"),
-        ("src/laser_trim_analyzer/gui/v6/pages/home_page.py",
-         "Inactive models", "the Overview labels the inactive models, never hides them"),
-        ("src/laser_trim_analyzer/gui/v6/pages/home_page.py",
-         " · last trimmed ", "each inactive model says when it was last trimmed"),
-        # Every model on file is somewhere on the page: trimmed, but on no card, in no list and
-        # not inactive -- "Other models on file" (final review, 2026-10-02).
-        ("src/laser_trim_analyzer/gui/v6/pages/home_page.py",
-         "Other models on file", "the Overview lists every other model on file, never hides one"),
-        ("src/laser_trim_analyzer/gui/v6/widgets/units_tab.py",
-         '"Sigma gradient"', "units table headers are full words"),
-        ("src/laser_trim_analyzer/gui/v6/widgets/units_tab.py",
-         '"Linearity error"', "units table headers are full words (2)"),
-        # 2026-09-24 (T3b): the legend box became a one-line key of drawn elements; the red
-        # dots must still be named in it (the round-2 key dropped them -- this check caught it).
-        ("src/laser_trim_analyzer/gui/v6/widgets/focus_chart.py",
-         "beyond ±3σ (red)", "focus chart names its red markers"),
-        ("src/laser_trim_analyzer/gui/v6/pages/dashboard_page.py",
-         "matched to trims", "FT panel count says what 'matched' means"),
-        ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
-         "lifetime linearity yield", "model verdict line (holding/drifting/difficulty)"),
-        ("src/laser_trim_analyzer/gui/v6/widgets/drift_metrics_tab.py",
-         "Baseline period", "drift tab discloses baseline provenance"),
-        ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
-         "This action is recorded", "requalify dialog states auditability"),
-        # 2026-07-13 design pass: interpretation vs data zones. Text updated 2026-09-24: the
-        # facelift's sentence-case sweep (T2) converted these from shouting headings to
-        # sentence case app-wide -- the zone-marking obligation this check exists to pin is
-        # unchanged, only the literal casing is, so the string here tracks the page, not the
-        # other way round.
-        # 2026-09-24 (T2): the model page's app's-read zone was "How it's running". Layout C
-        # (2026-10-02): the zones are its TABS -- Summary is the app's read (verdict, chart,
-        # what moved, what is worth changing); Units, Final test and History are the data.
-        ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
-         "Summary", "model page marks the app's-read zone (its Summary tab)"),
-        ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
-         "Final test", "model page marks the data zones (Units · Final test · History tabs)"),
-        # 2026-09-24 (T7): Triage's app's-read zone was its "Needs a look" group, its data zone
-        # "All models". 2026-10-02: the Overview's "N models need a look" and "Everything else".
-        ("src/laser_trim_analyzer/gui/v6/overview_data.py",
-         " models need a look", "the Overview marks the app's-read zone"),
-        ("src/laser_trim_analyzer/gui/v6/pages/home_page.py",
-         "Everything else", "the Overview marks the data zone"),
-        # The pills that grouped process vs outcomes are gone (layout C); the drift table -- "All
-        # 12 signals" -- draws the same three groups, from METRIC_GROUPS. The needle is the loop
-        # that DRAWS a header per group: the bare name also matched the module's import line, so
-        # the check passed with the headers gone (final review, 2026-10-02).
-        ("src/laser_trim_analyzer/gui/v6/widgets/drift_metrics_tab.py",
-         "for group_title, group_gloss, metrics in METRIC_GROUPS",
-         "signals grouped process vs outcomes (the drift table)"),
-        ("src/laser_trim_analyzer/gui/v6/widgets/drift_metrics_tab.py",
-         "format_metric_value", "drift tab renders fail rates as percent"),
-        # 2026-12-17 (K7): the glosses moved to ml/drift_types (METRIC_GLOSS), one body for both
-        # Settings screens; the needle follows the words, and a second one proves the new screens'
-        # Settings draws them.
+        # Until 2026-12-17 this list pinned ~30 sentences of the V6 screens (the Overview's card
+        # reasons, the drift tab's key, the units table's headings ...); they were retired with
+        # those screens. What stays is what the app's screens print -- each needle made to fail
+        # first (rename it in a scratch copy: the entry goes FAIL).
+        # 2026-12-17 (K7): the glosses moved to ml/drift_types (METRIC_GLOSS), one body for
+        # Settings; the needle follows the words, and a second one proves Settings draws them.
         ("src/laser_trim_analyzer/ml/drift_types.py",
          "most expensive station", "settings glosses the FT watch metrics"),
         ("src/laser_trim_analyzer/gui/qt/settings_page.py",
-         "METRIC_GLOSS.get(m)", "the new screens' Settings draws the watch-metric glosses"),
-        # 2026-07-14 live findings.
-        ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
-         "already met linearity BEFORE trim", "verdict surfaces trim necessity"),
-        ("src/laser_trim_analyzer/gui/v6/widgets/ft_units_tab.py",
-         "on_unit_click", "FT unit rows are clickable"),
-        ("src/laser_trim_analyzer/gui/widgets/chart.py",
-         "Include the PRE-TRIM trace", "unit chart y-window fits the pre-trim line"),
-        ("src/laser_trim_analyzer/gui/v6/pages/model_page.py",
-         "_open_dropdown_menu = self._open_model_picker",
-         "model dropdown opens the wheel-scrollable picker"),
-        ("src/laser_trim_analyzer/gui/v6/widgets/unit_chart_modal.py",
+         "METRIC_GLOSS.get(m)", "Settings draws the watch-metric glosses"),
+        # 2026-07-14 live findings; the sentence moved with the unit chart's rules to
+        # core/unit_track, and the new unit window prints it under the chart (2026-12-17).
+        ("src/laser_trim_analyzer/core/unit_track.py",
          "Why offset can't fix this", "failing units explain the offset constraint"),
+        ("src/laser_trim_analyzer/gui/qt/unit_chart.py",
+         "ucm.trim_verdict_note(data)", "the unit window prints that sentence under a trim's chart"),
+        ("src/laser_trim_analyzer/gui/qt/unit_chart.py",
+         "fail_points, _passed, note, _binding = ucm.ft_reconciled_verdict(data)",
+         "the unit window prints the final test's offset or station note"),
+        # The new screens (K5/K7): a figure that could be misread says what it is.
+        ("src/laser_trim_analyzer/gui/qt/overview_data.py",
+         "ys.fell_back_note(u, \"re-trim\")",
+         "the plant page says why first-pass can sit above final yield"),
+        ("src/laser_trim_analyzer/gui/qt/model_data.py",
+         "ys.fell_back_note(u, \"re-trim\")",
+         "a model's page says why first-pass can sit above final yield"),
+        ("src/laser_trim_analyzer/gui/qt/overview_data.py",
+         "with no price", "the dollars lost say how many failing models had no price"),
+        ("src/laser_trim_analyzer/gui/qt/overview_data.py",
+         "Stored under", "each model's row names the stored letters it gathers"),
+        ("src/laser_trim_analyzer/gui/qt/model_data.py",
+         "Counts in yield", "a model's unit list says which rows its yield counts"),
     ]
     for path, needle, what in _GLOSSES:
         kind, literal = _GLOSS_KINDS.get(needle, ("text", None))
@@ -5379,91 +4715,6 @@ def check_usability_glosses() -> None:
         except (OSError, SyntaxError):
             ok = False
         check(f"usability gloss: {what}", ok)
-
-
-def check_status_bar_on_database(db, raw) -> None:
-    """The status bar at the foot of every page (option B, 2026-10-04): what it says about the
-    database is `gui/v6/status_data.load_status`, held here to independent raw SQL on the copy --
-    "333 models" is every model the Models picker can open, "Newest file 29 Sep 2026" is the newest
-    trim file that counts (the Overview's own anchor), "70 files skipped" is the files that failed
-    to read -- and a database that cannot be read is named, never a zero.
-
-    Every check reads the loader's NUMBER against the SQL's, so a part the loader failed (None)
-    can never pass. `--only status-bar` runs this alone.
-
-    Falsify before trusting (2026-10-04, a scratch harness that swaps one part of the loader and
-    runs this function on a copy of the work database whose newest file is 29 Sep 2026): the
-    model count from analysis_results alone -- the two models checks go FAIL (324 vs 333); the
-    newest file read from final tests (one is dated December 2026: a mistyped date) or as the
-    OLDEST trim -- the two newest-file checks go FAIL; the skipped count reading every marker --
-    the two skipped checks go FAIL (21,484 vs 70); an unreadable database read as zeros -- the
-    last check goes FAIL. Not separable on that copy: the filters themselves (its newest file of
-    any kind is also graded, believed and not suspect -- the detail prints both);
-    tests/test_status_bar.py holds them with invented files.
-    """
-    from laser_trim_analyzer.gui.v6 import formats
-    from laser_trim_analyzer.gui.v6 import status_data as sd
-    from laser_trim_analyzer.ml.manager import list_known_models
-
-    status = sd.load_status(db)
-    check("status bar: every part of it loads on the copy", status.failed == {},
-          f"failed parts: {dict(status.failed)}")
-
-    sql_models = raw.execute(
-        "SELECT COUNT(*) FROM (SELECT model FROM analysis_results"
-        " WHERE model IS NOT NULL AND model <> ''"
-        " UNION SELECT model FROM smoothness_results WHERE model IS NOT NULL AND model <> '')"
-    ).fetchone()[0]
-    picker = len(list_known_models(db))
-    check("status bar: 'N models' is every model on file, as the Models picker lists them",
-          status.models == sql_models == picker,
-          f"bar {status.models} / SQL {sql_models} / picker {picker}")
-    check("status bar: the models words say that number",
-          sd.models_words(status)[0] == f"{sql_models:,} models", sd.models_words(status)[0])
-
-    horizon = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S.%f")
-    newest = raw.execute(
-        "SELECT MAX(file_date) FROM analysis_results"
-        " WHERE overall_status IN ('PASS', 'WARNING', 'FAIL') AND model IS NOT NULL"
-        " AND file_date IS NOT NULL AND file_date <= ?"
-        " AND (data_quality IS NULL OR data_quality <> 'suspect')", (horizon,)).fetchone()[0]
-    sql_newest = datetime.fromisoformat(newest) if newest else None
-    any_newest = raw.execute("SELECT MAX(file_date) FROM analysis_results").fetchone()[0]
-    check("status bar: 'Newest file' is the newest trim file that counts (graded, believed, not "
-          "suspect -- the Overview's anchor)",
-          sql_newest is not None and status.newest == sql_newest,
-          f"bar {status.newest} / SQL {sql_newest} (newest of any kind: {any_newest})")
-    check("status bar: the newest-file words say that day",
-          sd.newest_words(status)[0] == f"Newest file {formats.day(sql_newest)}",
-          sd.newest_words(status)[0])
-
-    sql_skipped = raw.execute(
-        "SELECT COUNT(*) FROM processed_files WHERE analysis_id IS NULL AND success = 1"
-        " AND error_message LIKE ?", (UNREADABLE_PREFIX + "%",)).fetchone()[0]
-    check("status bar: 'files skipped' is the files that failed to read (Retry unreadable files)",
-          status.skipped == sql_skipped, f"bar {status.skipped} / SQL {sql_skipped}")
-    want = ("" if not sql_skipped else "1 file skipped" if sql_skipped == 1
-            else f"{sql_skipped:,} files skipped")
-    words, tone = sd.skipped_words(status)
-    check("status bar: skipped files are said in the check colour, and only when there are some",
-          words == want and (tone == sd.CHECK or not want), f"{words!r} ({tone})")
-
-    class _Unreadable:
-        def session(self):
-            raise sqlite3.OperationalError("unable to open database file")
-    import logging
-    loader_log = logging.getLogger(sd.__name__)
-    was, loader_log.disabled = loader_log.disabled, True     # this failure is on purpose: no
-    try:                                                      # traceback in the sweep's output
-        dead = sd.load_status(_Unreadable())
-    finally:
-        loader_log.disabled = was
-    check("status bar: a database that cannot be read is named, and nothing is counted as 0",
-          dead.failed == {sd.PART_DATABASE: "OperationalError"}
-          and (dead.models, dead.newest, dead.skipped) == (None, None, None)
-          and sd.database_words(dead) == ("Database: could not read (OperationalError)", sd.CHECK)
-          and sd.models_words(dead)[0] == "",
-          f"{dict(dead.failed)} -> {sd.database_words(dead)}")
 
 
 def check_database_beside_the_app() -> None:
@@ -5516,90 +4767,15 @@ def check_database_beside_the_app() -> None:
               on_his_own.database.path == theirs, f"path {on_his_own.database.path}")
 
 
-def _as_a_packaged_build(code: str, *args: str, timeout: int = 300):
-    """Run `code` in a child Python that sees itself as a PACKAGED build: `sys.frozen` set and
-    `sys.executable` a LaserTrimAnalyzer.exe in a temp folder (so the app's folder is that one,
-    never this checkout). A child, because both are process-wide and the sweep's own threads
-    read them. Returns (the CompletedProcess, that temp app folder -- already deleted)."""
-    import os
-    import subprocess
-    import tempfile
-    prelude = ("import sys\n"
-               "sys.frozen = True\n"
-               "sys.executable = sys.argv[1]\n"
-               "sys.argv = [sys.argv[1]] + sys.argv[2:]\n")
-    with tempfile.TemporaryDirectory() as td:
-        app = Path(td).resolve() / "LaserTrimAnalyzer"
-        app.mkdir()
-        env = dict(os.environ, PYTHONPATH=str(REPO / "src"), PYTHONDONTWRITEBYTECODE="1")
-        r = subprocess.run([sys.executable, "-B", "-c", prelude + code,
-                            str(app / "LaserTrimAnalyzer.exe"), *args],
-                           cwd=td, env=env, capture_output=True, text=True, timeout=timeout)
-        left = sorted(str(p.relative_to(app)) for p in app.rglob("*"))
-    return r, left
-
-
-def check_packaged_build_runs_on_threads() -> None:
-    """A packaged build starts no worker PROCESS (a spawned worker would be a second run of the
-    app's own executable): `worker_count()` says none there, with the reason the batch line then
-    carries -- and from source the same machine still gets its processes.
-
-    Falsify before trusting (2026-09-30, on a fresh copy of src/): the `sys.frozen` test taken
-    out of `worker_count` -- goes FAIL (the packaged child answers (8, '') too).
-    """
-    code = ("from laser_trim_analyzer.core.ingest_worker import worker_count\n"
-            "print('COUNT', repr(worker_count(cpus=14, free_gb=20.0)), repr(worker_count()))\n")
-    r, _left = _as_a_packaged_build(code)
-    said = next((ln for ln in r.stdout.splitlines() if ln.startswith("COUNT ")), "")
-    from laser_trim_analyzer.core.ingest_worker import worker_count
-    here = worker_count(cpus=14, free_gb=20.0)
-    none = "(0, 'the packaged build runs on threads')"
-    check("packaging: a packaged build starts no worker process and says why (from source the "
-          "same machine gets 8)",
-          r.returncode == 0 and said == f"COUNT {none} {none}" and here == (8, ""),
-          f"packaged: {said or (r.stderr or r.stdout)[-300:]!r}; from source {here}")
-
-
-def check_self_check_passes_from_source() -> None:
-    """`python -m laser_trim_analyzer --check` -- the self-check a packaged build is held to
-    (laser_trim_analyzer/selfcheck.py) -- passes in THIS environment: every step ok, the last
-    line PACKAGED BUILD OK, exit 0. It opens no window and no app database (the `data` step only
-    LOOKS at which database the app would open), and writes nothing.
-
-    Not falsified by mutation (the controller's lean ruling, 2026-09-30); that each step can
-    fail, by name, is shown in tests/test_packaged_check.py. This check passes only on the
-    check's own verdict line AND its exit code AND no FAIL line -- never on having merely run.
-    """
-    import os
-    import subprocess
-    env = dict(os.environ, PYTHONPATH=str(REPO / "src"), PYTHONDONTWRITEBYTECODE="1")
-    r = subprocess.run([sys.executable, "-B", "-m", "laser_trim_analyzer", "--check"],
-                       cwd=REPO, env=env, capture_output=True, text=True, timeout=600)
-    lines = r.stdout.splitlines()
-    fails = [ln for ln in lines if ln.startswith("FAIL")]
-    steps = [ln for ln in lines if ln.startswith(("ok ", "note "))]
-    check("packaging: the app's self-check (--check) passes from source, every step",
-          r.returncode == 0 and bool(lines) and lines[-1] == "PACKAGED BUILD OK" and not fails
-          and len(steps) == 11,
-          f"exit {r.returncode}; {len(steps)} steps; last line "
-          f"{(lines[-1] if lines else r.stderr[-200:])!r}; " + "; ".join(f[:160] for f in fails))
-
-
 # Needles that are not a sentence: an exact heading/column literal (the key's own quotes are
 # dropped -- the tree has no quotes), or code, where a plain substring is the right test.
 _GLOSS_KINDS = {
-    '"Sigma gradient"': ("exact", "Sigma gradient"),
-    '"Linearity error"': ("exact", "Linearity error"),
-    "Everything else": ("exact", None),
-    '"newest file, any kind"': ("exact", "newest file, any kind"),
-    "Summary": ("exact", None),
-    "Final test": ("exact", None),
-    "for group_title, group_gloss, metrics in METRIC_GROUPS": ("code", None),
-    "format_metric_value": ("code", None),
-    "on_unit_click": ("code", None),
-    "Include the PRE-TRIM trace": ("code", None),
-    "_open_dropdown_menu = self._open_model_picker": ("code", None),
     "METRIC_GLOSS.get(m)": ("code", None),
+    "ucm.trim_verdict_note(data)": ("code", None),
+    "fail_points, _passed, note, _binding = ucm.ft_reconciled_verdict(data)": ("code", None),
+    'ys.fell_back_note(u, "re-trim")': ("code", None),
+    "Stored under": ("exact", None),
+    "Counts in yield": ("exact", None),
 }
 
 
@@ -5880,36 +5056,6 @@ def main() -> int:
             except Exception as exc:
                 check("focus: every row carries a boolean spec_mismatch flag",
                       False, f"{type(exc).__name__}: {exc}")
-    # ---- the Overview's cards read the ONE focus loader -------------------
-    # Home and Triage both showed the FOCUS list until 2026-10-02, and two
-    # screens disagreeing about what is drifting would be worse than either of
-    # them being wrong; both went through focus_data.load_focus. The Overview's
-    # cards are its one caller now, and it must be a faithful pass-through.
-    try:
-        from laser_trim_analyzer.gui.v6 import focus_data
-        from laser_trim_analyzer.gui.v6 import overview_data
-        check("overview: the cards' fail-rate half comes through the ONE focus loader",
-              overview_data.load_focus is focus_data.load_focus)
-        loaded, last_seen = focus_data.load_focus(db)
-        raw_focus = compute_focus_list(db)
-        check("focus loader: passes the computation through untouched",
-              [e.model for e in loaded.focus] == [e.model for e in raw_focus.focus]
-              and [e.model for e in loaded.chronic] == [e.model for e in raw_focus.chronic]
-              and loaded.anchor == raw_focus.anchor,
-              f"{len(loaded.focus)} focus / {len(loaded.chronic)} chronic, "
-              f"anchor={loaded.anchor}")
-        expect_last = max((m.last_processed for m in list_known_models(db)
-                           if m.last_processed), default=None)
-        check("focus loader: the last-processed stamp is the newest data on record",
-              last_seen == expect_last, f"{last_seen} vs {expect_last}")
-    except Exception as exc:
-        check("overview: one FOCUS loader behind the cards", False,
-              f"{type(exc).__name__}: {exc}")
-    # ---- the Overview: its cards are FOCUS united with the detector, its pass % the definition --
-    with _guard("overview: its cards and pass rates"):
-        check_overview_on_database(db, raw)
-    with _guard("overview: the dollars lost at final test"):
-        check_overview_money_on_database(db, raw)
     # ---- yield per unit, by model, at both stations (K2/K3)
     with _guard("units by model: letters, links and final-test units"):
         check_units_by_model_on_database(db, raw)
@@ -5919,46 +5065,10 @@ def main() -> int:
     # ---- the quality logs, and the plant page's station and month lists (K7)
     with _guard("quality logs: the reader, station by station, month by month"):
         check_quality_lines_on_database(db, raw)
-    # ---- the screens count what they draw; a failed load is never a zero (final review M9)
-    with _guard("screens: each count is the rows its section is handed"):
-        check_screens_count_what_they_draw(db)
-    with _guard("screens: a failed load is never a zero"):
-        check_failed_loads_are_never_zero(db)
-    with _guard("model page: the four tabs"):
-        check_model_page_tabs()
-
-    # ---- every top-bar item points at a page that exists --------------------
-    # A nav item whose key was never registered is a dead click with no error;
-    # the keys are also what card clicks and deep links navigate by, so they are
-    # a contract, not decoration. (The sidebar until 2026-10-02.)
-    try:
-        import re as _re
-        from laser_trim_analyzer.gui.v6.topbar import TopBar
-        app_src = open(REPO / "src/laser_trim_analyzer/gui/v6/app.py",
-                       encoding="utf-8").read()
-        registered = set(_re.findall(r'add_page\(\s*"([a-z_]+)"', app_src))
-        keys = [k for k, _ in TopBar.ITEMS]
-        check("shell: every page is on the top bar or named as reached from elsewhere",
-              set(keys) | set(TopBar.OFF_BAR) == registered
-              and not set(keys) & set(TopBar.OFF_BAR),
-              f"bar={keys} off-bar={list(TopBar.OFF_BAR)} registered={sorted(registered)}")
-        check("shell: Overview leads, Models keeps the 'model' key, Settings follows",
-              TopBar.ITEMS == [("home", "Overview"), ("model", "Models"), ("settings", "Settings")],
-              f"{TopBar.ITEMS}")
-        check("shell: nothing reachable was lost but Triage, which is retired",
-              {"dashboard", "findings", "process"} <= registered and "triage" not in registered,
-              f"registered={sorted(registered)}")
-    except Exception as exc:
-        check("shell: top bar/page registration contract", False,
-              f"{type(exc).__name__}: {exc}")
-    # ---- the status bar: what it says about the database, against raw SQL (2026-10-04) --------
-    with _guard("status bar: its counts against raw SQL"):
-        check_status_bar_on_database(db, raw)
-
     # The "active set" check that stood here tested ml.manager.active_model_set, which only
     # Triage and the dead Settings → Active Models section called; both are gone (2026-10-02/04).
-    # Which models are active is the Overview's now, held to independent SQL by
-    # check_overview_on_database ("every active model once").
+    # Which models are inactive is core/activity's, held to independent SQL by
+    # check_inactive_models_on_database.
     with _guard("presets"):
         from laser_trim_analyzer.ml.manager import preview_alert_count
         counts = {}
@@ -6536,13 +5646,13 @@ def main() -> int:
         check("status recompute: skipped rows are the NULL-flag population",
               prev_rc["skipped_null_flags"] >= 0, f"skipped={prev_rc['skipped_null_flags']}")
     with _guard("spec save payload"):
-        from laser_trim_analyzer.gui.v6.sections.per_model_specs import build_spec_save_data
+        from laser_trim_analyzer.core.maintenance import build_spec_save_data
         d = build_spec_save_data("QA-1", "±0.05", "0.05", "0-2, 48-50", "")
         check("spec save round-trip builds valid payload",
               d["model"] == "QA-1" and d["linearity_spec_pct"] == 0.05
               and d["exclude_points"] is not None)
     with _guard("cleanup options builder"):
-        from laser_trim_analyzer.gui.v6.sections.database_cleanup import build_cleanup_options
+        from laser_trim_analyzer.core.maintenance import build_cleanup_options
         opts = build_cleanup_options(non_mps=False, before_date_enabled=True,
                                      date_str="2016-01-01", suspect=True, unknown=False,
                                      error=False, no_tracks=False, misclassified_ft=False,
@@ -6580,45 +5690,9 @@ def main() -> int:
                   str(REPO / "Work Files") not in _bad and bool(_bad.get(_offline)),
                   f"{len(_bad)} unreachable of {len(_back)}: {_bad.get(_offline)}")
 
-    # ---- packaging for a coworker (2026-09-30) -----------------------------
-    with _guard("packaging: the database beside the app"):
+    # ---- a copy of data/ carried to another computer (2026-09-30) ---------
+    with _guard("config: the database beside the app"):
         check_database_beside_the_app()
-    with _guard("packaging: a packaged build runs on threads"):
-        check_packaged_build_runs_on_threads()
-    with _guard("packaging: the self-check passes from source"):
-        check_self_check_passes_from_source()
-
-    # ---- drift tab constructs against real drift state (2026-07-10) --------
-    # The tab render at work failed with AttributeError inside _MetricRow and
-    # the per-widget guard swallowed it -> blank tab on every model. Construct
-    # it headless with a REAL ModelDriftStatus; any exception = FAIL.
-    try:
-        from laser_trim_analyzer.ml.manager import get_model_drift_status
-        from laser_trim_analyzer.gui.v6.widgets.drift_metrics_tab import DriftMetricsTab
-        from laser_trim_analyzer.export.evidence import compute_recent_means
-        class _ThemeStub:
-            def __getattr__(self, n):
-                if n.startswith("SIZE") or n.startswith("SPACE") or n.startswith("RADIUS"):
-                    return 8
-                return "#333333"
-            def font(self, *a, **k): return None
-            def tier_color(self, tier): return ("#222222", "#eeeeee")
-            @staticmethod
-            def fmt_measure(v, sig=4):
-                from laser_trim_analyzer.gui.v6.theme import ThemeManager
-                return ThemeManager.fmt_measure(v, sig)
-        status = get_model_drift_status(db, "6607")
-        tab = DriftMetricsTab.__new__(DriftMetricsTab)
-        tab.theme = _ThemeStub(); tab._cb = lambda *a: None; tab._rows = {}
-        tab._group_headers = []   # every attr __init__ would set (review #12)
-        tab.set_status(status, recent_means=compute_recent_means(db, "6607"))
-        check("drift tab: constructs with real state (no swallowed AttributeError)",
-              len(tab._rows) > 0, f"{len(tab._rows)} metric rows built")
-        check("drift tab: renders metric-group section headers",
-              len(getattr(tab, "_group_headers", [])) >= 2,
-              f"{len(getattr(tab, '_group_headers', []))} groups")
-    except Exception as e:
-        check("drift tab: constructs with real state", False, f"{type(e).__name__}: {e}")
 
     # ---- FT watch + matcher (2026-07-13): the detector's eyes on the last
     # station, and the link machinery the escape metric depends on -----------
@@ -7132,7 +6206,6 @@ def _tally() -> int:
 # can be run on a machine that has no copy of the real data:
 #     python scripts/app_qa_sweep.py --only ft-fastpath
 STANDALONE = {"glosses": check_usability_glosses,
-              "model-page": check_model_page_tabs,
               "ft-fastpath": check_ft_incremental_fastpath,
               "ft-silence": check_ft_parser_console_silence,
               "ft-window": check_ft_graded_window,
@@ -7146,17 +6219,14 @@ STANDALONE = {"glosses": check_usability_glosses,
               "worker-outcomes": check_worker_outcomes,
               "batched-ingest": check_batched_ingest,
               "process-mode": check_process_mode_ingest,
-              "packaging": lambda: (check_database_beside_the_app(),
-                                    check_packaged_build_runs_on_threads(),
-                                    check_self_check_passes_from_source())}
+              "config": check_database_beside_the_app}
 
 
 # Sections that read a COPY of the work database, run alone (the same refusals main() makes):
-#     python scripts/app_qa_sweep.py /path/to/COPY_of_analysis.db --only overview
-ON_DATABASE = {"overview": check_overview_on_database,
+#     python scripts/app_qa_sweep.py /path/to/COPY_of_analysis.db --only new-screens
+ON_DATABASE = {"new-screens": check_new_screens_on_database,
                "quality-lines": check_quality_lines_on_database,
-               "overview-money": check_overview_money_on_database,
-               "status-bar": check_status_bar_on_database}
+               "inactive": check_inactive_models_on_database}
 
 
 def _run_on_database(name: str) -> int:

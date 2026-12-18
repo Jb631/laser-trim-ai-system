@@ -3,9 +3,9 @@ cannot fail proves nothing).
 
 scripts/app_qa_sweep.check_new_screens_on_database holds the plant page, a model's page and the
 findings list to the unit rule, to each other and to its own SQL. Each test below breaks ONE thing
-in the screens' data and asserts the check that owns it turns red. The sweep stubs tkinter at
-import, so it runs in a subprocess (tests/test_sweep_db_checks.py's runner); no window is opened,
-and the screens' data needs no Qt.
+in the screens' data and asserts the check that owns it turns red. The sweep sets the app's
+database globals and matplotlib's backend at import, so it runs in a subprocess
+(tests/test_sweep_db_checks.py's runner); no window is opened, and the screens' data needs no Qt.
 """
 import sys
 from datetime import datetime, timedelta

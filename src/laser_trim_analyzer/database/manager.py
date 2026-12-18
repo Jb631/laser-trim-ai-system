@@ -925,8 +925,7 @@ class DatabaseManager(MigrationsMixin, SpecsMixin, FtMatchingMixin, MaintenanceM
         """Every model name the app has ever seen: DISTINCT model from analysis_results
         (trim data) union'd with Final Test results, NULLs and the parser's "Unknown"
         sentinel dropped. Read-only. Used by the Settings backlog upload to decide
-        which backlog Item IDs are models the app knows (see core/backlog.py /
-        gui/v6/sections/backlog.py)."""
+        which backlog Item IDs are models the app knows (see core/backlog.py)."""
         from laser_trim_analyzer.database.models import FinalTestResult as DBFinalTestResult
         with self.session() as session:
             trim = (session.query(DBAnalysisResult.model)

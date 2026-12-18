@@ -211,7 +211,7 @@ def _expanding(sql: str, params: dict):
 
 def newest_trim_day(db, now: Optional[datetime] = None) -> Optional[datetime]:
     """The newest graded, believed, not-suspect trim file in the database: the clock every period
-    on these screens counts back from (the Overview's own anchor, gui/v6/overview_data)."""
+    on these screens counts back from."""
     with db.session() as s:
         v = s.execute(text(
             "SELECT MAX(file_date) FROM analysis_results WHERE overall_status IN ('PASS','WARNING','FAIL') "

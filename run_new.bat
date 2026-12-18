@@ -5,7 +5,6 @@ REM each other"). No hardcoded paths: runs from wherever this folder lives.
 REM First run: creates .venv and installs the pinned libraries. Needs Python 3.12 or newer on
 REM PATH: the pinned numpy 2.5.2 and scipy 1.18.1 require 3.12. Tested 2026-09-26: the whole test
 REM gate on 3.14 with this pinned set. Needs one-time internet/proxy access for pip.
-REM scripts\build_exe.ps1 (the coworker's .exe) builds from the .venv this makes.
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (

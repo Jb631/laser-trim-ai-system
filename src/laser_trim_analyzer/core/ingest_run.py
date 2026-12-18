@@ -10,9 +10,9 @@ exactly one implementation to call.
 Lives in `core/` because everything here is domain work — walk a tree, run
 `Processor.process_batch`, persist the trims, re-link final tests, advance the
 drift detectors — with no widget in sight. Nothing in this module imports
-tkinter or customtkinter, so the QA sweep and the tests exercise the real
-pipeline headlessly, and a worker thread running it cannot violate the
-"workers never call Tk" rule by accident. Pages communicate with it through
+a window toolkit, so the QA sweep and the tests exercise the real pipeline
+headlessly, and a worker thread running it cannot touch a widget by
+accident. Pages communicate with it through
 plain callables (`on_phase`, `on_folder_done`) and the `ProgressCoalescer`,
 and are responsible for marshalling anything they receive back onto the Tk
 thread.

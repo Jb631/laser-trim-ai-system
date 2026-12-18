@@ -554,10 +554,10 @@ _OHM, _KOHM = "Ω", "kΩ"
 _KILO = 1000.0
 
 
-# The app's one way to write a date is gui/v6/formats (day "29 Sep 2026", day_short "29 Sep";
+# The app's one way to write a date is core/formats (day "29 Sep 2026", day_short "29 Sep";
 # finish pass, 2026-10-04: the Units tab said "since Jun 26, 2026" beside "29 Sep 2026" elsewhere).
-# This module is core -- the Excel sheet prints its words too -- so it keeps its own copy of that
-# rule rather than import the GUI; tests/test_finish_pass_pages.py pins the two together. The day
+# This module kept its own copy of that rule while formats lived in the GUI (until 2026-12-17);
+# tests/test_formats.py pins the two together. The day
 # is a plain int: `%-d` raises on Windows.
 def day_text(d: datetime) -> str:
     return f"{d.day} {d:%b %Y}"
@@ -678,7 +678,7 @@ def row_unit(row: "StatRow") -> str:
 
 # ---- how the table READS ----------------------------------------------
 # The strings themselves, not just the numbers. They live here so the
-# screen (gui/v6/widgets/stats_table.py) and the Excel sheet
+# screen (the V6 stats table, retired 2026-12-17) and the Excel sheet
 # (export/evidence.py) print the SAME characters — an export that did
 # its own formatting is how a sheet ends up contradicting the page it
 # was taken from.

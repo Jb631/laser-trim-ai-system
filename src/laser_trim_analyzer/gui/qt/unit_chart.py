@@ -25,10 +25,11 @@ def unit_figure(db, rec: dict, track_id: Optional[str] = None) -> Tuple[Optional
         data = ucm.load_ft_track(db, rec["final_test_id"], track_id)
         if not data or not data.get("error_data"):
             return None, None, "This final test has no stored sweep to draw."
-        fail_points, _passed, _note, _binding = ucm.ft_reconciled_verdict(data)
+        fail_points, _passed, note, _binding = ucm.ft_reconciled_verdict(data)
         unit = {"model": rec.get("model", ""), "serial": rec.get("serial", "")}
         fig = build_unit_export_figure(ucm.ft_document_meta(unit, data), data, fail_points, kind="ft")
-        return fig, data, "The final test as the app grades it: its own correction, its own limits."
+        return fig, data, _with(
+            "The final test as the app grades it: its own correction, its own limits.", note)
     data = ucm.load_unit_track(db, rec["analysis_id"], track_id if track_id is not None else rec.get("track_id"))
     if not data or not data.get("error_data"):
         return None, None, "This trim file has no stored sweep to draw."
@@ -47,7 +48,14 @@ def unit_figure(db, rec: dict, track_id: Optional[str] = None) -> Tuple[Optional
     unit = {"model": rec.get("model", ""), "serial": rec.get("serial", ""), "file_date": rec.get("date")}
     fig = build_unit_export_figure(ucm.unit_document_meta(unit, data), data, ucm.document_fail_points(data),
                                    ft_overlay=overlay)
-    return fig, data, said
+    return fig, data, _with(said, ucm.trim_verdict_note(data))
+
+
+def _with(said: str, note: Optional[str]) -> str:
+    """The line under a chart, and after it why a failing unit's offset cannot clear it (or, on a
+    final test, that the station's verdict and the app's differ) -- core/unit_track's sentence, which
+    the V6 unit window printed and these screens had dropped (2026-12-17)."""
+    return f"{said} {note}" if note else said
 
 
 def figure_image(fig, dpi: int = 110) -> QtGui.QImage:
@@ -79,6 +87,7 @@ class UnitDialog(QtWidgets.QDialog):
         top = QtWidgets.QHBoxLayout()
         self.note = QtWidgets.QLabel("")
         self.note.setProperty("role", "dim")
+        self.note.setWordWrap(True)                  # the offset sentence runs to two lines
         top.addWidget(self.note, 1)
         self.tracks = QtWidgets.QComboBox()
         self.tracks.hide()

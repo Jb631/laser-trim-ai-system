@@ -75,8 +75,7 @@ run_new.bat
 ```
 
 The first run creates `.venv` with the pinned libraries (`requirements-pinned.txt`); every run after
-that starts the app. A packaged `.exe` of the V6 screens, for one coworker, is built at work with
-`scripts\build_exe.ps1` (see `BRING_TO_WORK.md`).
+that starts the app.
 
 ## Project Structure
 

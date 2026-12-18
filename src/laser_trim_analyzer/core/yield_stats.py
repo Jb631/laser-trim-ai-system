@@ -201,7 +201,7 @@ def _unit_attempts(db, model: Optional[str] = None, cutoff: Optional[datetime] =
     is model + shop number + day and its sections are the track letters -- the letter alone,
     because the lasers write track A's serial as "12" on one file and "12A" on the next.
 
-    Which files count is the Overview's rule (gui/v6/overview_data._trim_filters): not dated more
+    Which files count is the Overview's rule, as it always was: not dated more
     than a day ahead of now (core/activity.trusted_until -- a mistyped filename date), and not
     marked suspect (an impossible reading is not a failed unit). What is left out is COUNTED.
 

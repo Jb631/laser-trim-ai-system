@@ -1,7 +1,7 @@
 """The database beside the app wins over a path from another computer (2026-09-30).
 
-The app is handed to a coworker as a folder plus a copy of the owner's `data` folder, config.yaml
-included -- and that file can still hold `database.path` as the ABSOLUTE path the database has on
+A copy of the `data` folder, config.yaml included, can be carried to another computer (the work
+database comes home to the Mac and goes back) -- and that file can still hold `database.path` as the ABSOLUTE path the database has on
 the computer that wrote it (written before `Config.save()` learned to write app-relative paths,
 and never re-saved since). On another PC of the same operating system that path is not "foreign"
 (`_is_foreign_absolute_db_path` only catches the other OS's path family), so it was left alone:
@@ -74,12 +74,12 @@ def test_case_1_a_configured_database_that_exists_is_the_one_used(tmp_path, monk
 @pytest.mark.parametrize("its_folder_is_here", [False, True])
 def test_case_2_a_missing_configured_database_gives_way_to_the_one_beside_the_app(
         tmp_path, monkeypatch, caplog, its_folder_is_here):
-    """The coworker's computer: config.yaml names the owner's path, which is not here, and the
-    copy of the database is beside the app. That copy is opened -- and the log says so, naming
+    """Another computer: config.yaml names the path of the computer that wrote it, which is not
+    here, and the copy of the database is beside the app. That copy is opened -- and the log says so, naming
     both paths. Whether the configured FOLDER happens to exist changes nothing."""
     app = _app(tmp_path, monkeypatch)
     beside = app / "data" / "analysis.db"
-    beside.write_bytes(b"the copy she was given")
+    beside.write_bytes(b"the copy carried here")
     theirs = tmp_path / "another_pc" / "laser-trim-ai-system" / "data" / "analysis.db"
     if its_folder_is_here:
         theirs.parent.mkdir(parents=True)
@@ -174,7 +174,7 @@ def test_the_next_save_writes_the_path_beside_the_app_as_a_relative_one(tmp_path
     """Once the copy beside the app has been chosen, saving any setting rewrites config.yaml with
     the app-relative path (existing behaviour): the other computer's path is gone for good."""
     app = _app(tmp_path, monkeypatch)
-    (app / "data" / "analysis.db").write_bytes(b"the copy she was given")
+    (app / "data" / "analysis.db").write_bytes(b"the copy carried here")
     theirs = tmp_path / "another_pc" / "laser-trim-ai-system" / "data" / "analysis.db"
     config_path = _config_naming(app, theirs)
     cfg.Config.load(config_path).save(config_path)
@@ -193,74 +193,14 @@ def test_a_relative_path_is_still_resolved_against_the_app_folder(tmp_path, monk
     assert _said_not_here(caplog) == []
 
 
-# ---- the packaged build: beside the exe ALWAYS wins ---------------------------------------------
-# James, 2026-09-30: "i dont want her reading my db". The four cases above keep his own laptop
-# unchanged (case 1 follows a configured path that EXISTS) -- which is also how a packaged build
-# would reach his database: on his own laptop, where C:\dev\...\analysis.db is there, or on her PC
-# if his config ever named a share she can reach. A packaged build therefore never follows the
-# configured path at all.
-
-PACKAGED = "packaged build"
-
-
-def _said_packaged(caplog):
-    return [r for r in caplog.records
-            if r.name == "laser_trim_analyzer.config" and PACKAGED in r.getMessage()]
-
-
-def test_a_packaged_build_opens_only_the_database_beside_its_exe(tmp_path, monkeypatch, caplog):
-    """The configured database EXISTS on this computer (case 1 would use it) -- the packaged
-    build still opens the one beside the exe, and says which it ignored."""
-    app = _app(tmp_path, monkeypatch)
-    (app / "data" / "analysis.db").write_bytes(b"beside the exe")
-    elsewhere = tmp_path / "the_owners_folder"
-    elsewhere.mkdir()
-    (elsewhere / "analysis.db").write_bytes(b"the owner's own database")
-    config_path = _config_naming(app, elsewhere / "analysis.db")
-    monkeypatch.setattr(cfg.sys, "frozen", True, raising=False)
-    with caplog.at_level(logging.WARNING):
-        loaded = cfg.Config.load(config_path)
-    assert loaded.database.path == app / "data" / "analysis.db"
-    said = _said_packaged(caplog)
-    assert len(said) == 1 and str(elsewhere / "analysis.db") in said[0].getMessage()
-    assert (elsewhere / "analysis.db").read_bytes() == b"the owner's own database"   # never touched
-
-
-def test_a_packaged_build_ignores_a_relative_path_that_leaves_its_folder(tmp_path, monkeypatch,
-                                                                        caplog):
-    """A relative path is resolved against the app folder -- and can still climb out of it."""
-    app = _app(tmp_path, monkeypatch)
-    outside = app.parent / "outside"
-    outside.mkdir()
-    (outside / "analysis.db").write_bytes(b"outside the app folder")
-    config_path = _config_naming(app, "../outside/analysis.db")
-    monkeypatch.setattr(cfg.sys, "frozen", True, raising=False)
-    with caplog.at_level(logging.WARNING):
-        loaded = cfg.Config.load(config_path)
-    assert loaded.database.path == app / "data" / "analysis.db"
-    assert len(_said_packaged(caplog)) == 1
-
-
-def test_a_packaged_build_says_nothing_when_the_config_already_means_beside_the_exe(
-        tmp_path, monkeypatch, caplog):
-    app = _app(tmp_path, monkeypatch)
-    (app / "data" / "analysis.db").write_bytes(b"beside the exe")
-    monkeypatch.setattr(cfg.sys, "frozen", True, raising=False)
-    for named in ("data/analysis.db", app / "data" / "analysis.db"):
-        config_path = _config_naming(app, named)
-        with caplog.at_level(logging.WARNING):
-            loaded = cfg.Config.load(config_path)
-        assert loaded.database.path == app / "data" / "analysis.db"
-    assert _said_packaged(caplog) == []
-
+# ---- his own laptop -----------------------------------------------------------------------------
 
 def test_from_source_the_owners_configured_database_is_still_followed(tmp_path, monkeypatch):
-    """Not packaged (run_new.bat): case 1 is unchanged -- his laptop opens what his config names."""
+    """run_new.bat: case 1 -- his laptop opens what his config names."""
     app = _app(tmp_path, monkeypatch)
     (app / "data" / "analysis.db").write_bytes(b"beside the app")
     elsewhere = tmp_path / "the_owners_folder"
     elsewhere.mkdir()
     (elsewhere / "analysis.db").write_bytes(b"the owner's own database")
     config_path = _config_naming(app, elsewhere / "analysis.db")
-    monkeypatch.delattr(cfg.sys, "frozen", raising=False)
     assert cfg.Config.load(config_path).database.path == elsewhere / "analysis.db"

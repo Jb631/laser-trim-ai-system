@@ -33,9 +33,6 @@
 # Run the app (the PySide6 screens)   Windows: run_new.bat   Mac: launch_new.command
 python -m src
 
-# The V6 screens -- what the coworker's packaged .exe carries
-python -m src --v6
-
 # Install dependencies
 pip install -e .
 ```

@@ -4,8 +4,8 @@ is made to fail first (CLAUDE.md: a check that cannot fail proves nothing).
 scripts/app_qa_sweep.check_quality_lines_on_database holds the log reader to the files, the
 Station-by-station list to this file's own SQL and to the unit rule, and the Month-by-month list
 to the unit rule. Each test below breaks ONE thing and asserts the check that owns it turns red.
-The sweep stubs tkinter at import, so it runs in a subprocess (tests/test_sweep_db_checks.py's
-runner); no window is opened. Everything here is invented: models, shop numbers and log rows.
+The sweep sets the app's database globals and matplotlib's backend at import, so it runs in a
+subprocess (tests/test_sweep_db_checks.py's runner); no window is opened. Everything here is invented: models, shop numbers and log rows.
 """
 import sys
 from pathlib import Path

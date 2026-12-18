@@ -492,39 +492,6 @@ def test_a_writer_stop_ends_the_batch_in_either_path(pool):
     assert len(settled) == 40 and len(analysed) <= 60, (len(settled), len(analysed))
 
 
-# ---- the review of Tasks 9-10: I-1 (the finished run's tally) --------------------------------
-
-def test_the_process_pages_finished_tally_counts_what_committed(tk_root, db, tmp_path):
-    """Review I-1 (spec 3.9). When a run finishes, the V6 Process page repaints its counters from
-    `result.summary`. That tally now counts what COMMITTED, exactly as the live counters do: the
-    refused save of 8434ct-1118D.xls ("Serial cannot be empty") is an error, not the fail its
-    analysis reached. Driven through the real widget, over the V5 scenario."""
-    from laser_trim_analyzer.core.ingest_run import ProgressCoalescer, run_folder
-    from laser_trim_analyzer.gui.v6.theme import ThemeManager
-    from laser_trim_analyzer.gui.v6.widgets.process_progress_section import (
-        ProcessProgressSection)
-    v5_loop.build_v5_scenario(tmp_path)
-    progress = ProgressCoalescer()
-    res = run_folder(str(tmp_path / "in"), db=db, config=None, incremental=True,
-                     progress=progress)
-    assert res.ok, res.error
-    section = ProcessProgressSection(tk_root, theme=ThemeManager())
-    snap = progress.drain()                                   # what the page's _paint hands it
-    section.add_counts(snap["counts"], snap["reasons"])
-    live = {k: lbl.cget("text") for k, lbl in section._labels.items()}
-    section.set_final(res.summary)                            # the page's finished-run path
-    final = {k: lbl.cget("text") for k, lbl in section._labels.items()}
-    assert section._status.cget("text") == (
-        "Complete: 5 passed, 3 warnings, 5 failed, 3 skipped, 8 errors."), section._status.cget(
-        "text")
-    assert (final["failed"], final["errors"]) == (live["failed"], live["errors"]) == (
-        "Failed: 5", "Errors: 8"), (live, final)
-    s = res.summary                                           # BatchSummary keeps UNTRIMMED apart
-    assert (s.passed + s.untrimmed, s.warnings, s.failed, s.errors) == (
-        res.buckets["passed"], res.buckets["warnings"], res.buckets["failed"],
-        res.buckets["errors"]), (s, res.buckets)
-
-
 # ---- the review of Tasks 9-10: I-2 (m-5 and the ruling of 2026-09-25) --------------------------
 
 def _rout_files(folder: Path, n: int) -> None:

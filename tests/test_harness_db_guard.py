@@ -4,8 +4,8 @@ Both harnesses open their target READ-WRITE (DatabaseManager's engine setup
 commits index creation into the file). Their old no-argument default was the
 real `data/analysis.db`, and on 2026-08-31 three separate sessions opened the
 production database by accident through exactly that default. These tests pin
-the refusal via subprocess — the scripts stub `tkinter` into `sys.modules` at
-import, so importing them inside pytest would poison this process.
+the refusal via subprocess — the scripts set matplotlib's backend and the app's database
+globals at import, so importing them inside pytest would leak into this process.
 
 NO TEST IN THIS FILE MAY NAME THE REAL data/analysis.db. The refusal under
 test here is scripts/_db_guard.py, shared by every tool below — it is the
@@ -60,14 +60,6 @@ def test_a_copy_is_still_accepted(tmp_path):
     r = _run("scripts/app_qa_sweep.py", str(ghost))
     assert "PRODUCTION" not in r.stdout
     assert "no database at" in r.stdout
-
-
-def test_ui_stall_probe_refuses_the_production_database_by_name(tmp_path):
-    r = _run("scripts/ui_stall_probe.py", str(tmp_path / "analysis.db"))
-    assert r.returncode != 0
-    # this tool's refusal is a bare `raise SystemExit(message)`, which Python
-    # prints to stderr (not stdout) for a non-integer exit code.
-    assert "PRODUCTION" in r.stderr
 
 
 def test_build_dev_db_refuses_the_production_database_by_name(tmp_path):

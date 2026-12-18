@@ -238,7 +238,7 @@ class AnalysisResult(Base):
     # none of the 237 ERROR rows on the rebuild could say why). The 234 rows
     # written before this column existed are explained on read instead, via
     # COALESCE(error_reason, track_results.linearity_spec_warning,
-    # track_results.anomaly_reason) -- see gui/v6/pages/model_page.py.
+    # track_results.anomaly_reason).
     error_reason = Column(Text, nullable=True)
 
     # Analysis metadata

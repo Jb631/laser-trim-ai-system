@@ -439,73 +439,6 @@ def test_a_database_with_no_drift_state_has_nothing_to_retrain(tmp_path):
 # =============================================================================================
 # what the page says
 
-def test_the_drift_tab_says_what_was_left_out_and_why():
-    from laser_trim_analyzer.gui.v6.widgets.drift_metrics_tab import describe_exclusions
-    said = describe_exclusions({"linearity_error": {"suspect": 4, "impossible": 1},
-                                "untrimmed_resistance": {"suspect": 4, "impossible": 2},
-                                "escape_fraction": {"suspect": 1, "impossible": 0}})
-    assert "4 readings from files marked suspect" in said
-    assert "3 that cannot be real (Linearity error 1, Untrimmed resistance 2)" in said
-
-
-def test_nothing_left_out_is_said_as_such():
-    from laser_trim_analyzer.gui.v6.widgets.drift_metrics_tab import describe_exclusions
-    assert "nothing" in describe_exclusions({"linearity_error": {"suspect": 0, "impossible": 0}})
-
-
-def test_a_count_that_failed_never_reads_as_nothing_left_out():
-    from laser_trim_analyzer.gui.v6.widgets.drift_metrics_tab import describe_exclusions
-    said = describe_exclusions(None)
-    assert "Could not count" in said and "nothing" not in said
-
-
-def test_a_metric_with_no_recent_lot_says_how_old_its_evidence_is():
-    from laser_trim_analyzer.gui.v6.widgets.drift_metrics_tab import alert_text
-    from laser_trim_analyzer.ml.drift_types import AlertType, DriftTier, MetricStatus
-    base = dict(metric="ft_fail_fraction", tier=DriftTier.STABLE, alert_type=None,
-                magnitude=0.0, baseline_mean=0.97, baseline_std=0.12, recent_mean=0.0,
-                recent_count=3, is_trained=True)
-    assert alert_text(MetricStatus(**base, newest_lot=datetime(2021, 11, 5),
-                                   is_recent=False)) == "No lot since Nov 2021"
-    assert alert_text(MetricStatus(**base)) == "—"
-    assert alert_text(MetricStatus(**{**base, "tier": DriftTier.DRIFT,
-                                      "alert_type": AlertType.SLOW_DRIFT})) == "Slow drift"
-
-
-def test_startup_retrains_under_new_rules_then_reloads_the_page_on_screen(tmp_path, monkeypatch):
-    import threading
-    from types import SimpleNamespace
-    from laser_trim_analyzer.database.models import ModelMetricState
-    from laser_trim_analyzer.gui.v6.app import V6App
-    from laser_trim_analyzer.ml.drift_training import DRIFT_RULES_VERSION
-
-    class _Now:                                   # run the catch-up worker inline
-        def __init__(self, target=None, daemon=None):
-            self._target = target
-        def start(self):
-            self._target()
-    monkeypatch.setattr(threading, "Thread", _Now)
-
-    db = _db(tmp_path)
-    day = _history(db, "M1")
-    _lot(db, "M1", day, [0.5], tag="x")
-    _train(db)
-    with db.session() as s:                       # state left by older rules, with its alarm
-        db._meta_set(s, "drift_rules", "2026-07-13")
-        row = s.query(ModelMetricState).filter_by(model="M1", metric="linearity_error").one()
-        row.ewma_state = row.baseline_mean + 50 * row.baseline_std
-        s.commit()
-    posted = []
-    app = SimpleNamespace(db=db, config=SimpleNamespace(ml=SimpleNamespace(
-                              drift_sensitivity="standard")),
-                          ui=SimpleNamespace(post=posted.append),
-                          _reload_visible_page=lambda: None)
-    V6App._advance_drift_catchup(app)
-    assert "M1" not in _flagged(db)
-    with db.session() as s:
-        assert db._meta_get(s, "drift_rules") == DRIFT_RULES_VERSION
-    assert posted == [app._reload_visible_page]
-
 
 # =============================================================================================
 # the FOCUS list ("Drifting now" -- the fail-rate half of the Overview's cards) follows the same rules -- it is its own
@@ -570,7 +503,6 @@ def test_the_focus_list_keeps_a_run_that_went_wrong_last_month(tmp_path):
     for k in range(4):
         _fail_lot(db, "M1", day + timedelta(days=7 * (k + 1)), 0, 10, tag=f"c{k}")
     assert "M1" in _focus(db)
-
 
 
 # =============================================================================================
@@ -653,44 +585,6 @@ def test_a_long_improvement_banks_little_credit_against_a_later_worsening():
             first_alarm = k
             break
     assert first_alarm is not None and first_alarm <= 3, first_alarm
-
-
-def test_a_failed_startup_retrain_still_catches_up(tmp_path, monkeypatch):
-    import threading
-    from types import SimpleNamespace
-    from laser_trim_analyzer.gui.v6.app import V6App
-    from laser_trim_analyzer.ml import drift_training
-
-    class _Now:
-        def __init__(self, target=None, daemon=None):
-            self._target = target
-        def start(self):
-            self._target()
-    monkeypatch.setattr(threading, "Thread", _Now)
-
-    def _locked(*a, **k):
-        raise RuntimeError("database is locked")
-    advanced = []
-    monkeypatch.setattr(drift_training, "ensure_drift_rules", _locked)
-    monkeypatch.setattr(drift_training, "advance_drift_state", lambda db: advanced.append(db) or 0)
-    app = SimpleNamespace(db=object(), config=SimpleNamespace(ml=SimpleNamespace(
-                              drift_sensitivity="standard")),
-                          ui=SimpleNamespace(post=lambda fn: None), _reload_visible_page=None)
-    V6App._advance_drift_catchup(app)
-    assert advanced == [app.db]
-
-
-def test_reloading_the_page_on_screen_goes_through_its_own_background_load(make_app,
-                                                                            monkeypatch):
-    app = make_app()
-    app.show_page("home")                 # the Overview -- the landing page, and Triage's heir
-    page = app.page_container.get_page("home")
-    shown = []
-    monkeypatch.setattr(page, "on_show", lambda: shown.append("on_show"))
-    monkeypatch.setattr(page, "reload_now", lambda: shown.append("reload_now"), raising=False)
-    app._reload_visible_page()
-    assert shown == ["on_show"]
-
 
 
 def test_a_waiting_small_lot_never_pushes_a_real_lot_into_the_baseline(tmp_path):
