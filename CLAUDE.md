@@ -26,7 +26,7 @@
 - **Operational intelligence**: Near-miss detection, cost impact analysis, linearity prioritization
 - **Cpk/Ppk** process capability per model
 - **SQLite database** with SQLAlchemy 2.0 ORM
-- **Excel-only export** (executive summary option)
+- **Excel-only export**: a model's workbook (Model page) and the plant summary (Overview ▸ Export summary)
 - **Per-model ML**: threshold optimization, drift detection (CUSUM + EWMA), statistical profiling, failure prediction
 
 ### Source Code
@@ -74,7 +74,7 @@ src/laser_trim_analyzer/
 │   ├── drift_detector.py      # Per-model drift detection
 │   ├── profiler.py            # Per-model statistical profiling
 │   └── manager.py             # ML orchestration
-└── export/excel.py      # Excel export
+└── export/             # Excel: evidence.py (a model), overview_summary.py (the plant), excel.py
 ```
 
 ---

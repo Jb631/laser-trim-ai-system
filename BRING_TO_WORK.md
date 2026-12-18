@@ -15,7 +15,11 @@ packaging stayed in the code. They are gone.
    Units or Final test list: the line above the chart now ends with the reason ("Why offset can't
    fix this: clearing point #… needs an offset ≥ …, but point #… only allows ≤ …"), as the V6 chart
    did. On a final test the app passes but the station failed, it says that instead.
-4. What did not come across from V6, in case you miss one: its drift tab, its lot (SPC) chart, its
+4. **Overview ▸ Export summary** (new, beside Copy rows): an Excel workbook of the period on screen
+   — a Summary sheet with the four figures and the words under each, then the three lists (model
+   by model, station by station, month by month), the same numbers as the screen, numbers you can
+   add. It replaces V5's "Export Summary", which counted files, not units.
+5. What did not come across from V6, in case you miss one: its drift tab, its lot (SPC) chart, its
    company trend chart, the Model page's "PDF of many units", and a failed file's reason in the
    Units list (it says "no: failed to read"). Say which you want back.
 

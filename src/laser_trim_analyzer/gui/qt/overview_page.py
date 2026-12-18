@@ -58,11 +58,15 @@ class ListPage(theme.Painted):
             self.grid.apply(self.search.text(), None, self.keep())
             self.update()
 
+    export_label: Optional[str] = None                   # a second button beside Copy rows, if any
+    EXPORT_W = 160
+
     def place(self) -> None:
         W, H = self.logical()
         top = self.list_top
         self.table.setGeometry(self.box(M + 10, top + 66, W - 2 * M - 20, H - top - 66 - 44 - 12))
-        self.search.setGeometry(self.box(W - M - 132 - 330, top + 10, 318, 36))
+        more = self.EXPORT_W + 12 if self.export_label else 0
+        self.search.setGeometry(self.box(W - M - 132 - more - 330, top + 10, 318, 36))
 
     def resizeEvent(self, _e):
         self.place()
@@ -89,6 +93,9 @@ class ListPage(theme.Painted):
         T(p, QRectF(x, r.top() + 16, 300, 24), f"{len(self.grid.view):,} rows" if self.grid else "", 13, DIM, elide=False)
         if self.grid is not None:
             theme.button(p, QRectF(r.right() - 120, r.top() + 10, 120, 36), "Copy rows", self.hits, "copy")
+            if self.export_label:
+                theme.button(p, QRectF(r.right() - 120 - 12 - self.EXPORT_W, r.top() + 10, self.EXPORT_W, 36),
+                             self.export_label, self.hits, "export", primary=False)
         T(p, QRectF(M, H - 30, W - 2 * M, 18), hint, 11.5, FAINT)
 
     def clicked(self, kind, arg) -> None:
@@ -101,6 +108,7 @@ class ListPage(theme.Painted):
 class OverviewPage(ListPage):
     list_top = 262
     find_hint = "Find a model…"
+    export_label = "Export summary"                      # the four figures and the three lists, in Excel
 
     def __init__(self, host, parent=None):
         super().__init__(host, parent)
@@ -154,6 +162,8 @@ class OverviewPage(ListPage):
                 self.search.clear()
                 self.set_sheet(self.data.views[VIEWS[arg][0]])
             self.update()
+        elif kind == "export" and self.data is not None:
+            self.host.export_summary(self.data)
         else:
             super().clicked(kind, arg)
 

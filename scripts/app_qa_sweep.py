@@ -1332,6 +1332,75 @@ def check_new_screens_on_database(db, raw) -> None:
           f"{len(sheets)} lists; a row of the wrong width in: {ragged}")
 
 
+def check_summary_workbook_on_database(db, raw=None) -> None:
+    """The plant summary workbook (Overview ▸ Export summary, 2026-12-17) is the Overview's own
+    figures. Written from the page's data at its 90 days and over the whole record, then read back:
+    the Summary sheet and the three lists; every list is the screen's, cell for cell; its numbers
+    are numbers Excel can add; the Summary sheet names the period, every figure with the words
+    under it, and anything that could not be worked out. Made to FAIL first
+    (tests/test_sweep_new_screens.py): a row left out, numbers written as words, a figure left off.
+    Nothing to compare is a WARN, never a PASS."""
+    import tempfile
+    from openpyxl import load_workbook
+    from laser_trim_analyzer.export import overview_summary as osum
+    from laser_trim_analyzer.gui.qt.overview_data import VIEWS, OverviewData
+
+    def shown(col, v):
+        try:
+            return col.show(v)
+        except (TypeError, ValueError):                  # a number written as words, for one
+            return f"<not a {col.kind}: {v!r}>"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for days, label in ((90, "90 days"), (None, "whole record")):
+            ov = OverviewData(db, days=days)
+            out = osum.export_overview_summary(ov, Path(tmp) / f"summary {label}.xlsx")
+            wb = load_workbook(out)
+            try:
+                got = {t: [list(r) for r in wb[t].iter_rows(values_only=True)] for t in wb.sheetnames}
+            finally:
+                wb.close()
+            check(f"summary workbook: a Summary sheet and the Overview's three lists ({label})",
+                  list(got) == ["Summary"] + [t for _k, t in VIEWS], f"sheets {list(got)}")
+            numbers, words = 0, []
+            for key, title in VIEWS:
+                sheet, rows = ov.views[key], got.get(title) or []
+                why = ov.failed.get(osum.PART_OF[key])
+                if why is not None:
+                    first = " ".join(str(v) for v in (rows[0] if rows else []) if v is not None)
+                    check(f"summary workbook: {title} says it could not be worked out ({label})",
+                          "could not be worked out" in first and why in first, first[:200] or "an empty sheet")
+                    continue
+                if not sheet.rows:
+                    warn(f"summary workbook: {title} has no rows on the screen ({label}) -- checked on nothing")
+                    continue
+                apart = [i for i, (want, have) in enumerate(zip(sheet.rows, rows[1:]), start=2)
+                         if [shown(c, v) for c, v in zip(sheet.cols, want)] != [shown(c, v) for c, v in zip(sheet.cols, have)]]
+                check(f"summary workbook: {title} is the screen's list, cell for cell ({label})",
+                      rows[:1] == [[c.title for c in sheet.cols]] and len(rows) - 1 == len(sheet.rows) and not apart,
+                      f"{len(rows) - 1:,} rows written, {len(sheet.rows):,} on the screen"
+                      + (f"; rows that differ from the screen's: {apart[:5]}" if apart else ""))
+                for have in rows[1:]:
+                    for c, v in zip(sheet.cols, have):
+                        if c.numeric and v is not None:
+                            numbers += 1
+                            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                                words.append(f"{title} › {c.title}: {v!r}")
+            if not numbers:
+                warn(f"summary workbook: no number in any list ({label}) -- checked on nothing")
+            else:
+                check(f"summary workbook: its numbers are numbers Excel can add ({label})", not words,
+                      f"{numbers:,} numeric cells" + (f"; written as words: {words[:3]}" if words else ""))
+            text = "\n".join(" ".join("" if v is None else str(v) for v in r) for r in got.get("Summary", []))
+            missing = [k for k, t in ov.tiles.items()
+                       if f"{t['big']}{t['unit']}" not in text or (t["small"] or "") not in text]
+            unsaid = [part for part, why in ov.failed.items() if part not in text or why not in text]
+            check(f"summary workbook: the Summary sheet has the period and every figure with its words ({label})",
+                  ov.span in text and not missing and not unsaid and len(ov.tiles) == 4,
+                  f"period {'named' if ov.span in text else 'MISSING'}; figures missing: {missing or 'none'}; "
+                  f"parts that could not be worked out and are not named: {unsaid or 'none'}")
+
+
 def check_quality_lines_on_database(db, raw) -> None:
     """The quality logs and the plant page's station and month lists (TRACKER K7, 2026-12-17):
       * the log reader: every log read into the copy holds what its file gives NOW -- as many rows
@@ -5062,6 +5131,9 @@ def main() -> int:
     # ---- the new screens (gui/qt): the app's rules, and every figure opens to its rows (K5)
     with _guard("new screens: the plant page, a model's page, the findings list"):
         check_new_screens_on_database(db, raw)
+    # ---- the plant summary workbook: the Overview's own figures, read back (2026-12-17)
+    with _guard("summary workbook: the Overview in Excel"):
+        check_summary_workbook_on_database(db, raw)
     # ---- the quality logs, and the plant page's station and month lists (K7)
     with _guard("quality logs: the reader, station by station, month by month"):
         check_quality_lines_on_database(db, raw)
@@ -6225,6 +6297,7 @@ STANDALONE = {"glosses": check_usability_glosses,
 # Sections that read a COPY of the work database, run alone (the same refusals main() makes):
 #     python scripts/app_qa_sweep.py /path/to/COPY_of_analysis.db --only new-screens
 ON_DATABASE = {"new-screens": check_new_screens_on_database,
+               "summary": check_summary_workbook_on_database,
                "quality-lines": check_quality_lines_on_database,
                "inactive": check_inactive_models_on_database}
 

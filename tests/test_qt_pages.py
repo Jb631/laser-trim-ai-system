@@ -345,6 +345,27 @@ def _click(qapp, page, kind, arg=None):
     qapp.processEvents()
 
 
+def test_the_overview_exports_its_summary_for_the_period_on_screen(win, qapp, tmp_path, monkeypatch):
+    """"Export summary…" on the Overview writes the plant summary workbook of the period shown --
+    off the window's thread -- and the status bar says where it went."""
+    openpyxl = pytest.importorskip("openpyxl")
+    page = win.pages["overview"]
+    asked = []
+    out = tmp_path / "plant summary.xlsx"
+
+    def pick(_parent, _title, start, _filter):
+        asked.append(start)
+        return str(out), ""
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", pick)
+    _click(qapp, page, "export")
+    assert _settle(qapp, lambda: out.exists() and "Saved" in win.status.text())
+    assert asked and asked[0].endswith(".xlsx") and "90 days" in Path(asked[0]).name
+    wb = openpyxl.load_workbook(out)
+    assert wb.sheetnames == ["Summary", "Model by model", "Station by station", "Month by month"]
+    summary = " ".join(str(v) for r in wb["Summary"].iter_rows(values_only=True) for v in r if v is not None)
+    assert page.data.span in summary
+
+
 def test_the_mouse_reaches_what_is_drawn_on_a_window_smaller_than_the_layout(win, qapp):
     page = win.pages["model"]
     win.resize(1180, 760)                                # smaller than the layout: the page is drawn scaled down

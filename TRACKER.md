@@ -12,7 +12,9 @@ Last updated: 2026-12-16
 are deleted -- you said no coworker ever got the app, and that was the only reason they stayed.
 `python -m src` (`run_new.bat`) is unchanged for you; `--v6` now says the old screens are retired
 and opens the app. The new unit window prints why no offset rescues a failing unit, which V6 said
-and the new screens had dropped. What did not come across is listed under K8.
+and the new screens had dropped. **New: Overview ▸ Export summary** -- the four figures and the
+three lists for the period on screen, as an Excel workbook, the same numbers as the screen (it
+replaces V5's "Export Summary"). What did not come across is listed under K8.
 
 **New on 2026-12-16 — section K, the upgrade.** You said "i reply on this app for yeild data and
 after tonight im concerned my data im using for reports is not correct", then set the goal:
@@ -1361,8 +1363,17 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         to fail first. `chart_qa_render_all.py` renders what the app draws: a unit's chart through
         the unit window's own function (held to it by `tests/test_finish_pass_pages.py`) and every
         page off-screen. `--only` names: `new-screens`, `quality-lines`, `inactive`, `config`.
-      - [ ] The executive summary workbook on the unit rule (V5's Dashboard "Export Summary" and the
-        Trends PDFs, dropped in K7, rested on file-level figures).
+      - [x] The plant summary workbook, on the unit rule: **Overview ▸ Export summary** writes the
+        four figures for the period on screen (with the words under each) and the Overview's three
+        lists -- model by model, station by station, month by month -- cell for cell, numbers as
+        numbers (`export/overview_summary`; it works nothing out again, so it cannot disagree with
+        the screen). A part that could not be worked out is named, never an empty sheet. It replaces
+        V5's "Export Summary" workbook and the Trends PDFs, which rested on per-FILE pass rates; their
+        code is deleted (`export_executive_summary`, `export/trends_pdf.py`). Not carried over: V5's
+        Cpk sheet and its "recommendations" (the new screens show neither). Sweep:
+        `app_qa_sweep.py <copy> --only summary` writes it from the copy and reads it back -- made to
+        fail first (a row left out, numbers as words, a figure left off;
+        `tests/test_sweep_new_screens.py`).
       - Not carried over, say if you want any back: V6's drift tab, SPC lot chart, company trend
         chart and mini trends (the new screens show yield by month and a chart per measurement
         instead); the Model page's "PDF of many units" (one unit's chart saves on its own); and the

@@ -248,3 +248,48 @@ def test_the_dollars_check_fails_when_a_model_with_no_price_reads_as_nothing_los
         "od.charge = _zero\n"))
     assert len(_dollars_failed(results)) == 2, results
     assert any("rows that differ ['6607']" in d for _v, _n, d in results), results
+
+
+# ---- the plant summary workbook (export/overview_summary, 2026-12-17)
+
+def _run_summary(db, patch=""):
+    db.close()
+    code = (
+        "import laser_trim_analyzer.database.manager as _m, laser_trim_analyzer.database as _d\n"
+        f"_db = _m.DatabaseManager(r'{db.database_path}'); _m._db_manager = _db; _d._db_manager = _db\n"
+        "import laser_trim_analyzer.export.overview_summary as osum\n"
+        "import laser_trim_analyzer.gui.qt.overview_data as od\n"
+        f"{patch}\n"
+        "sweep.check_summary_workbook_on_database(_db)\n")
+    r, results = _run_code(code)
+    assert r.returncode == 0 and results is not None, r.stdout[-3000:] + r.stderr[-3000:]
+    return results
+
+
+def test_the_summary_workbook_check_passes_on_the_overviews_own_figures(tmp_path):
+    results = _run_summary(_scratch(tmp_path))
+    assert not _failed(results) and not [n for v, n, _d in results if v == "WARN"], results
+    assert sum(v == "PASS" for v, _n, _d in results) >= 4, results
+
+
+def test_the_summary_workbook_check_fails_when_a_row_is_left_out(tmp_path):
+    # the check compares against the Overview it built BEFORE writing: dropping a row in the
+    # writer's copy must show up as a list that is not the screen's
+    patch = ("_real = osum.export_overview_summary\n"
+             "def _short(data, out, **k):\n"
+             "    import copy\n"
+             "    d = copy.copy(data); d.views = dict(data.views)\n"
+             "    s = copy.copy(data.views['models']); s.rows = s.rows[:-1]; d.views['models'] = s\n"
+             "    return _real(d, out, **k)\n"
+             "osum.export_overview_summary = _short\n")
+    assert any("Model by model" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))
+
+
+def test_the_summary_workbook_check_fails_when_numbers_are_written_as_words(tmp_path):
+    patch = ("osum._cell = lambda col, v: None if v is None else col.show(v)\n")
+    assert any("numbers" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))
+
+
+def test_the_summary_workbook_check_fails_when_a_figure_is_left_off_the_summary(tmp_path):
+    patch = "osum.FIGURES = osum.FIGURES[:-1]\n"
+    assert any("Summary" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))

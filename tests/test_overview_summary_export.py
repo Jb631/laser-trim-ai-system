@@ -1,0 +1,87 @@
+"""The plant summary workbook (2026-12-17): the Overview's own figures, in Excel.
+
+V5's Dashboard had an "Export Summary" workbook, built on per-FILE pass rates. It went with the V5
+screens (K7). This is its replacement on the unit rule: the four figures at the top of the Overview,
+for the period on screen, and its three lists -- model by model, station by station, month by month
+-- cell for cell as the screen shows them. Nothing is worked out again here, so the workbook cannot
+disagree with the screen. A part the Overview could not work out is named, never written as empty.
+
+Everything here is invented: made-up models and shop numbers (the seed of test_overview_line).
+"""
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from test_overview_line import NOW, _seed
+
+openpyxl = pytest.importorskip("openpyxl")
+
+
+@pytest.fixture
+def db(tmp_path):
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    d = DatabaseManager(tmp_path / "summary.db")
+    _seed(d)
+    yield d
+    d.close()
+
+
+def _rows(ws):
+    return [list(r) for r in ws.iter_rows(values_only=True)]
+
+
+def test_the_workbook_is_the_overviews_four_figures_and_its_three_lists(db, tmp_path):
+    from laser_trim_analyzer.export.overview_summary import export_overview_summary
+    from laser_trim_analyzer.gui.qt.overview_data import VIEWS, OverviewData
+
+    data = OverviewData(db, days=None, now=NOW)
+    out = export_overview_summary(data, tmp_path / "plant.xlsx")
+    wb = openpyxl.load_workbook(out)
+    assert wb.sheetnames == ["Summary"] + [title for _k, title in VIEWS]
+
+    for key, title in VIEWS:                      # every list, cell for cell as the screen shows it
+        sheet, ws = data.views[key], wb[title]
+        got = _rows(ws)
+        assert got[0] == [c.title for c in sheet.cols]
+        assert len(got) - 1 == len(sheet.rows) > 0
+        for want, have in zip(sheet.rows, got[1:]):
+            assert [c.show(v) for c, v in zip(sheet.cols, want)] == [c.show(v) for c, v in zip(sheet.cols, have)]
+
+    text = "\n".join(" ".join("" if v is None else str(v) for v in r) for r in _rows(wb["Summary"]))
+    assert data.span in text                      # the period, as the screen names it
+    for key in ("trim", "ft", "sm", "money"):     # each figure with the words under it on the screen
+        tile = data.tiles[key]
+        assert f"{tile['big']}{tile['unit']}" in text and tile["small"] in text
+
+
+def test_numbers_stay_numbers_so_excel_can_add_them(db, tmp_path):
+    from laser_trim_analyzer.export.overview_summary import export_overview_summary
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+
+    data = OverviewData(db, days=None, now=NOW)
+    wb = openpyxl.load_workbook(export_overview_summary(data, tmp_path / "plant.xlsx"))
+    sheet = data.views["months"]
+    numeric = [i for i, c in enumerate(sheet.cols) if c.numeric]
+    assert numeric
+    cells = [r[i] for r in _rows(wb["Month by month"])[1:] for i in numeric if r[i] is not None]
+    assert cells and all(isinstance(v, (int, float)) for v in cells)
+
+
+def test_a_part_that_could_not_be_worked_out_is_named_never_an_empty_sheet(db, tmp_path, monkeypatch):
+    from laser_trim_analyzer.export.overview_summary import export_overview_summary
+    from laser_trim_analyzer.gui.qt import overview_data
+
+    def broken(self):
+        raise RuntimeError("the logs table could not be read")
+    monkeypatch.setattr(overview_data.OverviewData, "_line", broken)
+    data = overview_data.OverviewData(db, days=None, now=NOW)
+    assert "station by station" in data.failed
+
+    wb = openpyxl.load_workbook(export_overview_summary(data, tmp_path / "plant.xlsx"))
+    summary = "\n".join(" ".join("" if v is None else str(v) for v in r) for r in _rows(wb["Summary"]))
+    assert "Could not be worked out" in summary and "the logs table could not be read" in summary
+    line = " ".join(str(v) for r in _rows(wb["Station by station"]) for v in r if v is not None)
+    assert "could not be worked out" in line and "the logs table could not be read" in line

@@ -30,7 +30,7 @@ from laser_trim_analyzer.core.model_names import model_of
 from laser_trim_analyzer.gui.qt import theme
 from laser_trim_analyzer.gui.qt.model_data import ModelData, all_models, newest_trim_day
 from laser_trim_analyzer.gui.qt.model_page import ModelPage
-from laser_trim_analyzer.gui.qt.overview_data import OverviewData, findings_sheet
+from laser_trim_analyzer.gui.qt.overview_data import PERIODS, OverviewData, findings_sheet
 from laser_trim_analyzer.gui.qt.overview_page import FindingsPage, OverviewPage
 from laser_trim_analyzer.gui.qt.process_page import ProcessPage
 from laser_trim_analyzer.gui.qt.settings_page import SettingsPage
@@ -332,6 +332,23 @@ class MainWindow(QtWidgets.QMainWindow):
         def then(out, err):
             self.say(f"Not written — {type(err).__name__}: {err}" if err is not None else f"Saved {out}")
         self.background(lambda: export_evidence_pack(self.db, name, path), then)
+
+    def export_summary(self, data: OverviewData) -> None:
+        """The Overview's "Export summary": its four figures and three lists for the period on
+        screen, as a workbook (export/overview_summary -- it works nothing out again)."""
+        from laser_trim_analyzer.export.overview_summary import export_overview_summary
+        period = next((name for name, days in PERIODS if days == data.days), "period")
+        upto = f"{data.newest:%Y-%m-%d}" if data.newest else f"{datetime.now():%Y-%m-%d}"
+        start = str(Path.home() / "Documents" / f"Plant summary, {period} to {upto}.xlsx")
+        path, _f = QtWidgets.QFileDialog.getSaveFileName(self, "Export the plant summary to Excel", start,
+                                                         "Excel workbook (*.xlsx)")
+        if not path:
+            return
+        self.say(f"Writing {Path(path).name}…")
+
+        def then(out, err):
+            self.say(f"Not written — {type(err).__name__}: {err}" if err is not None else f"Saved {out}")
+        self.background(lambda: export_overview_summary(data, path), then)
 
     # ---- what the pages tell the window -----------------------------------------------------------
     def say(self, text: str) -> None:
