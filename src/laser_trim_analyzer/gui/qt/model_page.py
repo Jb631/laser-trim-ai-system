@@ -53,6 +53,19 @@ def pair_of(f: dict):
     return None
 
 
+def lot_note(series, off: int) -> str:
+    """The line beside a lot chart: what a dot is, where the limits come from -- and how many lots
+    far out of family were left out of them (ml/spc._in_family) -- and how many are off the scale."""
+    if series.judged:
+        k = getattr(series, "baseline_left_out", 0)
+        limits = "limits are ±3σ of this model's own lots" + (
+            f" ({k} outlying lot{'s' if k != 1 else ''} left out)" if k else "")
+    else:
+        limits = "too few lots for limits (needs 8)"
+    return ("each dot is one lot's median · " + limits
+            + (f" · {off} off the scale (arrow)" if off else "") + " · click a dot for its units")
+
+
 def lot_scale(vals, limits=None, spec=()) -> tuple:
     """The lot chart's vertical scale: (lo, hi, the spec limits in view).
 
@@ -395,9 +408,7 @@ class ModelPage(theme.Painted):
                      (pts[-1].lcl, "lower limit", "limit")]
         lo, hi, spec = lot_scale(vals, (pts[-1].lcl, pts[-1].ucl) if s.judged else None, m.limits)
         off = sum(1 for v in vals if v < lo or v > hi)
-        note = ("each dot is one lot's median · "
-                + ("limits are ±3σ of this model's own lots" if s.judged else "too few lots for limits (needs 8)")
-                + (f" · {off} off the scale (arrow)" if off else "") + " · click a dot for its units")
+        note = lot_note(s, off)
         T(p, QRectF(x + w + 12, r.top(), r.width() - w - 60, 16), note, 11.5, FAINT)
         plot = QRectF(r.left() + 78, r.top() + 26, r.width() - 78 - 176, r.height() - 26 - 28)
         t0, t1 = pts[0].start, pts[-1].start

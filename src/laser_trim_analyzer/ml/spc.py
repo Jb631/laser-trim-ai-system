@@ -106,6 +106,7 @@ class SpcSeries:
     baseline_n_lots: int
     baseline_units: int
     chronic: bool                   # judged, p_base >= CHRONIC_PBAR, no recent ooc
+    baseline_left_out: int = 0      # baseline lots far out of family, left out of the limits
 
 
 def _horizon(anchor: Optional[datetime] = None) -> datetime:
@@ -226,6 +227,32 @@ def build_fraction_series(model: str, metric: str,
                      baseline_units=baseline_units, chronic=chronic)
 
 
+def _in_family(centers: List[float]) -> List[float]:
+    """The baseline lots that describe this model's normal: a lot outside ±3σ of ALL the baseline
+    lots is left out, ONCE, and the limits are worked out from the rest (trial limits revised once,
+    the usual first step of setting up a control chart).
+
+    One lot far out of family otherwise sets "normal" for every lot after it: on the work data
+    (2026-12-17) a 2018 lot of six units at 32,804 Ω among 167 lots near 4,900 Ω stretched 6607's
+    trimmed-resistance limits to -1,349 .. 11,537 Ω. Only once, because trimming again and again
+    peels the honest long tail off a lopsided measurement: it took 44 of 6607's 384 final-test
+    linearity lots and put the upper limit below the 90th percentile of its own history. A far lot
+    inflates σ so much that one pass finds it; the tail stays. Nothing is left out if that would
+    leave no spread (trim passes: nearly every lot is exactly one pass), or fewer than
+    MIN_BASELINE_LOTS. The caller says how many were left out.
+    """
+    kept = list(centers)
+    if len(kept) <= MIN_BASELINE_LOTS:
+        return kept
+    center, sd = fmean(kept), pstdev(kept)
+    if sd < _MIN_SD:
+        return kept
+    inside = [v for v in kept if abs(v - center) <= 3.0 * sd]
+    if len(inside) < MIN_BASELINE_LOTS or pstdev(inside) < _MIN_SD:
+        return kept
+    return inside
+
+
 def build_continuous_series(model: str, metric: str,
                             samples: List[Tuple[datetime, float]],
                             *, anchor: datetime,
@@ -242,7 +269,7 @@ def build_continuous_series(model: str, metric: str,
     if len(lots) < MIN_LOTS_TRAIN or len(baseline) < MIN_BASELINE_LOTS:
         return _unjudged(model, metric, window, anchor, baseline)
 
-    centers = [lot.median for lot in baseline]
+    centers = _in_family([lot.median for lot in baseline])
     center = fmean(centers)
     sd = pstdev(centers)          # spread BETWEEN lots — the lot-to-lot noise
     if sd < _MIN_SD:
@@ -266,7 +293,8 @@ def build_continuous_series(model: str, metric: str,
     # metric sitting off nominal isn't "chronic", it's just where this model runs.
     return SpcSeries(model=model, metric=metric, points=points, judged=True,
                      p_base=center, baseline_n_lots=len(baseline),
-                     baseline_units=sum(lot.n for lot in baseline), chronic=False)
+                     baseline_units=sum(lot.n for lot in baseline), chronic=False,
+                     baseline_left_out=len(baseline) - len(centers))
 
 
 # ===========================================================================

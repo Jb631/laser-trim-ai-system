@@ -904,11 +904,14 @@ def compute_lot_verdicts(db, model: str, lot: Tuple[datetime, datetime]
     The samples get the SAME two cleanings the table applies: records whose
     processing failed are dropped whole, and the resistances run through their
     plausibility policy. A lot median is already robust to a stray reading, so
-    this barely moves the band — verified against `compute_spc_series` on the
-    real data: 8340-1's limits are IDENTICAL, 6607's differ by 0.02 Ω on a
-    9.8 kΩ limit. It is here so a lot that is MOSTLY sentinel cannot produce a
-    confident sentence, which is a live risk: 8856's 75 failed records carry
-    999.999 in BOTH `final_linearity_error_shifted` and `sigma_gradient`.
+    this barely moves the band (checked against `compute_spc_series` on the
+    real data: 8340-1's limits were identical). A whole LOT far out of family
+    is a different matter: the band leaves it out (`ml/spc._in_family`,
+    2026-12-17; one 2018 lot had stretched 6607's trimmed-resistance band to
+    -1,349 .. 11,537 Ω). The cleaning here is so a lot that is MOSTLY sentinel
+    cannot produce a confident sentence, which is a live risk: 8856's 75 failed
+    records carry 999.999 in BOTH `final_linearity_error_shifted` and
+    `sigma_gradient`.
 
     That last cleaning is the one place this deliberately does NOT match
     `compute_spc_series`, which still feeds failed records to the linearity

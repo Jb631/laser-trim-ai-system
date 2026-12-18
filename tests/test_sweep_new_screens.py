@@ -293,3 +293,74 @@ def test_the_summary_workbook_check_fails_when_numbers_are_written_as_words(tmp_
 def test_the_summary_workbook_check_fails_when_a_figure_is_left_off_the_summary(tmp_path):
     patch = "osum.FIGURES = osum.FIGURES[:-1]\n"
     assert any("Summary" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))
+
+
+# ---- a lot chart's limits (ml/spc._in_family, 2026-12-17)
+
+def _lots_db(tmp_path, high_lot=False):
+    """6607 with 40 weekly lots of three units near 4,900 Ω and, among the older lots, one lot at
+    32,800 Ω -- the shape that stretched the real chart's limits; with `high_lot`, one honest lot at
+    5,100 Ω too, which a second round of trimming would peel off. Invented values."""
+    from laser_trim_analyzer.database.manager import DatabaseManager
+    from laser_trim_analyzer.database.models import StatusType, TrackResult as DBTR
+    db = DatabaseManager(tmp_path / "lots.db")
+    first = NOW - timedelta(days=7 * 40)
+    for k in range(40):
+        day = (first + timedelta(days=7 * k)).replace(hour=0)
+        ohms = (32800.0 if k == 6 else 5100.0 if high_lot and k == 12
+                else 4900.0 + 20.0 * ((k * 7) % 5 - 2))
+        for unit in range(3):
+            rid = _trim(db, "6607", 1000 + 3 * k + unit, "PASS", day=day)
+            with db.session() as s:
+                s.add(DBTR(analysis_id=rid, track_id="TRK1", status=StatusType.PASS,
+                           trimmed_resistance=ohms + unit))
+                s.commit()
+    return db
+
+
+def _run_lots(db, patch=""):
+    db.close()
+    code = (
+        "import laser_trim_analyzer.database.manager as _m, laser_trim_analyzer.database as _d\n"
+        f"_db = _m.DatabaseManager(r'{db.database_path}'); _m._db_manager = _db; _d._db_manager = _db\n"
+        "import laser_trim_analyzer.ml.spc as spc\n"
+        f"{patch}\n"
+        "sweep.check_lot_limits_on_database(_db)\n")
+    r, results = _run_code(code)
+    assert r.returncode == 0 and results is not None, r.stdout[-3000:] + r.stderr[-3000:]
+    return results
+
+
+def test_the_lot_limit_check_passes_when_the_far_lot_is_left_out_and_said(tmp_path):
+    results = _run_lots(_lots_db(tmp_path))
+    assert not _failed(results) and not [n for v, n, _d in results if v == "WARN"], results
+    assert any(v == "PASS" and "trimmed resistance" in n for v, n, _d in results), results
+
+
+def test_the_lot_limit_check_fails_when_a_far_lot_sets_the_limits(tmp_path):
+    patch = "spc._in_family = lambda centers: list(centers)\n"
+    assert any("trimmed resistance" in n for n in _failed(_run_lots(_lots_db(tmp_path), patch)))
+
+
+def test_the_lot_limit_check_fails_when_the_chart_hides_a_lot_it_left_out(tmp_path):
+    patch = ("_real = spc.build_continuous_series\n"
+             "def _quiet(*a, **k):\n"
+             "    s = _real(*a, **k)\n"
+             "    s.baseline_left_out = 0\n"
+             "    return s\n"
+             "spc.build_continuous_series = _quiet\n")
+    assert any("trimmed resistance" in n for n in _failed(_run_lots(_lots_db(tmp_path), patch)))
+
+
+def test_the_lot_limit_check_fails_when_the_tail_is_peeled_off(tmp_path):
+    patch = ("_once = spc._in_family\n"
+             "def _again(centers):\n"
+             "    kept = list(centers)\n"
+             "    while True:\n"
+             "        nxt = _once(kept)\n"
+             "        if len(nxt) == len(kept):\n"
+             "            return kept\n"
+             "        kept = nxt\n"
+             "spc._in_family = _again\n")
+    assert not _failed(_run_lots(_lots_db(tmp_path / "once", high_lot=True)))
+    assert any("trimmed resistance" in n for n in _failed(_run_lots(_lots_db(tmp_path, high_lot=True), patch)))

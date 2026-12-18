@@ -1362,7 +1362,7 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         held by the new-screens check. Its glosses now pin the app's own decoder lines -- each made
         to fail first. `chart_qa_render_all.py` renders what the app draws: a unit's chart through
         the unit window's own function (held to it by `tests/test_finish_pass_pages.py`) and every
-        page off-screen. `--only` names: `new-screens`, `quality-lines`, `inactive`, `config`.
+        page off-screen. `--only` names: `new-screens`, `summary`, `lot-limits`, `quality-lines`, `inactive`, `config`.
       - [x] The plant summary workbook, on the unit rule: **Overview ▸ Export summary** writes the
         four figures for the period on screen (with the words under each) and the Overview's three
         lists -- model by model, station by station, month by month -- cell for cell, numbers as
@@ -1388,6 +1388,19 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         and an axis label never repeats a number (`model_page.lot_scale`, `theme.tick_texts`).
         A security review also caught that a model export breaking partway left a file with a live
         formula in it: the text guard now runs however the writer closes.
+      - [x] 6607's trimmed-resistance lot limits read -1,349 .. 11,537 Ω around lots near 4,900 Ω.
+        The limits are ±3σ of the model's own lot medians, and one lot set σ: six units trimmed on
+        laser 2 (DLTS) on 18 Apr 2018 read 25-30 kΩ before trim and 30-35 kΩ after (6-7× the
+        model; **James: worth a look at that day's files** -- a higher-value element filed under
+        6607?). A lot beyond 3σ of all the baseline lots is now left out, ONCE, and the chart says
+        so ("1 outlying lot left out"): 6607 reads 4,564 .. 5,292 Ω. Not again and
+        again -- tried first, that peeled the honest long tail off lopsided measurements (44 of
+        6607's 384 final-test linearity lots); never when what is left has no spread (trim passes).
+        Across the 11 Dec copy: limits move on 189 of 978 lot charts (281 lots left out on 63
+        models), none gains or loses its limits, the focus list is unchanged, and 12 charts now show
+        a recent lot outside limits that the inflated band hid. Sweep: `--only lot-limits` works
+        the limits out again on the busiest five models -- 25 of their 38 charts fail on the old
+        code; made to fail first (`tests/test_sweep_new_screens.py`).
       - Not carried over, say if you want any back: V6's drift tab, SPC lot chart, company trend
         chart and mini trends (the new screens show yield by month and a chart per measurement
         instead); the Model page's "PDF of many units" (one unit's chart saves on its own); and the

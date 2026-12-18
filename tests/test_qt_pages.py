@@ -120,6 +120,19 @@ def test_a_model_with_two_lots_charts_both_of_them():
     assert hi - lo > 100.0
 
 
+def test_a_lot_chart_says_when_far_out_lots_are_left_out_of_its_limits():
+    """The limits leave a lot far out of family out of "normal" (ml/spc, 2026-12-17); the chart
+    says how many, so the line under it never hides a lot from the reader."""
+    from types import SimpleNamespace
+    from laser_trim_analyzer.gui.qt.model_page import lot_note
+    one = lot_note(SimpleNamespace(judged=True, baseline_left_out=1), 0)
+    assert "limits are ±3σ of this model's own lots (1 outlying lot left out)" in one
+    assert "(3 outlying lots left out)" in lot_note(SimpleNamespace(judged=True, baseline_left_out=3), 0)
+    assert "left out" not in lot_note(SimpleNamespace(judged=True, baseline_left_out=0), 0)
+    unjudged = lot_note(SimpleNamespace(judged=False, baseline_left_out=0), 2)
+    assert "too few lots for limits (needs 8)" in unjudged and "2 off the scale (arrow)" in unjudged
+
+
 def test_axis_labels_never_repeat_one_number():
     """The same render: the lot chart's axis read "2,700" three times -- ticks finer than the
     measurement's rounding. When the chart's own format would repeat a label, the ticks get the

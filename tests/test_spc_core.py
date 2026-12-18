@@ -145,3 +145,74 @@ def test_continuous_two_sided_and_degenerate():
     flat = [(D0 + timedelta(days=7 * k), 5.0) for k in range(12) for _ in range(10)]
     s2 = build_continuous_series("M", "r", flat, anchor=flat[-1][0])
     assert not s2.judged                                    # zero spread guard
+
+
+def _resistance_lots(outlier_at=None, n_lots=40):
+    """Weekly lots of six units near 4,900 Ω (4,860 .. 4,940); one far out of family if asked."""
+    vals = []
+    for k in range(n_lots):
+        day = D0 + timedelta(days=7 * k)
+        v = 32800.0 if k == outlier_at else 4900.0 + 20.0 * ((k * 7) % 5 - 2)
+        vals += [(day, v) for _ in range(6)]
+    return vals
+
+
+def test_a_lot_far_out_of_family_does_not_set_what_normal_is():
+    """6607 on the work data, 2026-12-17: one 2018 lot of six units at 32,804 Ω among 167 lots near
+    4,900 stretched the trimmed-resistance limits to -1,349 .. 11,537 Ω, so a recent lot could drift
+    by a kilohm and still read "normal". Standard Phase I practice: a baseline lot outside ±3σ of
+    the others is left out and the limits worked out again, until none is; the series says how
+    many it left out. Invented values."""
+    vals = _resistance_lots(outlier_at=10)
+    drift_day = vals[-1][0] + timedelta(days=7)
+    vals += [(drift_day, 5600.0) for _ in range(10)]            # a recent lot 700 Ω high
+    s = build_continuous_series("INV", "trimmed_resistance", vals, anchor=drift_day)
+    p = s.points[-1]
+    assert s.judged and s.baseline_left_out == 1
+    assert 4700 < p.lcl < 4900 < p.ucl < 5100
+    assert p.ooc                                                # the drift is seen
+
+
+def test_a_clean_history_leaves_no_lot_out_of_its_limits():
+    from statistics import fmean, pstdev
+    vals = _resistance_lots()
+    s = build_continuous_series("INV", "trimmed_resistance", vals, anchor=vals[-1][0])
+    assert s.judged and s.baseline_left_out == 0
+    medians = [4900.0 + 20.0 * ((k * 7) % 5 - 2) for k in range(40 - RECENT_K)]
+    assert s.points[-1].ucl == pytest.approx(fmean(medians) + 3 * pstdev(medians))
+
+
+def test_one_far_lot_out_never_peels_the_long_tail_of_a_lopsided_measurement():
+    """Linearity error runs lopsided: most lots low, a long tail of honest high lots. Trimming
+    again and again peeled that tail off 6607's final-test chart (44 of 384 lots, the upper limit
+    below the 90th percentile of its own history). One pass only: the far lot goes, the tail stays.
+    Invented values."""
+    vals = []
+    for k in range(40):
+        day = D0 + timedelta(days=7 * k)
+        v = 8.0 if k == 3 else 0.09 if k in (8, 15, 22) else 0.02 + 0.0007 * (k % 30)
+        vals += [(day, v) for _ in range(6)]
+    s = build_continuous_series("INV", "linearity_error", vals, anchor=vals[-1][0])
+    assert s.judged and s.baseline_left_out == 1
+    from statistics import fmean                                # the honest high lots are in the limits
+    kept = [0.09 if k in (8, 15, 22) else 0.02 + 0.0007 * (k % 30) for k in range(40 - RECENT_K) if k != 3]
+    assert s.points[-1].center == pytest.approx(fmean(kept))
+
+
+def test_leaving_lots_out_never_leaves_a_chart_with_no_spread():
+    """Trim passes: nearly every lot's median is exactly one pass. Leaving the two-pass lots out
+    would leave no spread at all and the chart would claim it has too few lots; they stay in, and
+    the chart is judged as before. Invented values."""
+    vals = []
+    for k in range(40):
+        day = D0 + timedelta(days=7 * k)
+        vals += [(day, 2.0 if k in (5, 19) else 1.0) for _ in range(6)]
+    s = build_continuous_series("INV", "trim_pass_count", vals, anchor=vals[-1][0])
+    assert s.judged and s.baseline_left_out == 0
+
+
+def test_a_lot_is_left_out_only_beyond_three_sigma_of_all_the_lots():
+    from laser_trim_analyzer.ml.spc import _in_family
+    lots = [-1.0, 1.0] * 20
+    assert len(_in_family(lots + [2.5])) == 41                  # about 2.3σ out: stays
+    assert len(_in_family(lots + [8.0])) == 40                  # about 4.9σ out: left out

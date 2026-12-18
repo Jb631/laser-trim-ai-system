@@ -1332,6 +1332,56 @@ def check_new_screens_on_database(db, raw) -> None:
           f"{len(sheets)} lists; a row of the wrong width in: {ragged}")
 
 
+LOT_LIMIT_MODELS = 5      # the busiest models by trim rows: where a lot chart is read most
+
+
+def check_lot_limits_on_database(db, raw=None) -> None:
+    """A model's lot chart says its limits are ±3σ of this model's own lots, with any lot far from
+    the rest left out (ml/spc._in_family, 2026-12-17). Held to that on the busiest models, worked out
+    again here from the chart's own readings: the baseline lots, the ones beyond 3σ of ALL of them
+    (left out once -- never again and again, which peels the long tail off a lopsided measurement,
+    and never when what is left has no spread), then the mean and 3σ of the rest must be the chart's
+    centre and limits, and the count left out the one the chart prints. Before the fix one 2018 lot
+    of six units at 32,804 Ω stretched 6607's trimmed-resistance limits to -1,349 .. 11,537 Ω. Made
+    to FAIL first (tests/test_sweep_new_screens.py): the far lot kept in, a left-out lot the chart
+    does not mention, the tail peeled. Nothing judged is a WARN, never a PASS."""
+    from statistics import fmean, pstdev
+    from laser_trim_analyzer.gui.qt.model_data import ModelData, all_models
+    from laser_trim_analyzer.ml import spc
+    from laser_trim_analyzer.ml.lots import cluster_lots
+    busiest = [name for name, _n in all_models(db)][:LOT_LIMIT_MODELS]
+    judged = 0
+    for name in busiest:
+        md = ModelData(db, name)
+        for m in md.measures:
+            s = m.series
+            if s is None or not s.judged or not s.points:
+                continue
+            judged += 1
+            p = s.points[-1]
+            anchor = spc.series_anchor(db, (d for d, _v in m.kept))
+            lots = cluster_lots(spc._clean(m.kept, anchor=anchor, requal_floor=None), use_mean=False)
+            meds = [lot.median for lot in spc._baseline_lots(lots)]
+            c0, sd0 = fmean(meds), pstdev(meds)
+            near = [v for v in meds if abs(v - c0) <= 3.0 * sd0]
+            if len(near) < spc.MIN_BASELINE_LOTS or pstdev(near) < 1e-12:
+                near = meds
+            scale = max(abs(p.center), abs(p.ucl - p.center), 1e-9)
+            said = getattr(s, "baseline_left_out", 0)
+            ok = (abs(fmean(near) - p.center) <= 1e-6 * scale
+                  and abs(3.0 * pstdev(near) - (p.ucl - p.center)) <= 1e-6 * scale
+                  and len(meds) - len(near) == said)
+            check(f"lot limits: {md.model}'s {m.station.lower()} {m.name.lower()} limits are ±3σ of its "
+                  "lots with only the far ones left out, and the chart says how many",
+                  ok,
+                  f"{len(meds)} baseline lots, {len(meds) - len(near)} beyond 3σ of all of them, chart "
+                  f"says {said} left out; limits {p.lcl:.4g} .. {p.ucl:.4g} (centre {p.center:.4g}), "
+                  f"worked out again {fmean(near) - 3 * pstdev(near):.4g} .. {fmean(near) + 3 * pstdev(near):.4g}")
+    if not judged:
+        warn(f"lot limits: no judged lot chart on the busiest {len(busiest)} models of this copy -- "
+             "nothing checked")
+
+
 def check_summary_workbook_on_database(db, raw=None) -> None:
     """The plant summary workbook (Overview ▸ Export summary, 2026-12-17) is the Overview's own
     figures. Written from the page's data at its 90 days and over the whole record, then read back:
@@ -5134,6 +5184,9 @@ def main() -> int:
     # ---- the plant summary workbook: the Overview's own figures, read back (2026-12-17)
     with _guard("summary workbook: the Overview in Excel"):
         check_summary_workbook_on_database(db, raw)
+    # ---- a lot chart's limits: ±3σ of the model's own lots, far-out lots left out and said (12-17)
+    with _guard("lot limits: the busiest models' lot charts"):
+        check_lot_limits_on_database(db, raw)
     # ---- the quality logs, and the plant page's station and month lists (K7)
     with _guard("quality logs: the reader, station by station, month by month"):
         check_quality_lines_on_database(db, raw)
@@ -6298,6 +6351,7 @@ STANDALONE = {"glosses": check_usability_glosses,
 #     python scripts/app_qa_sweep.py /path/to/COPY_of_analysis.db --only new-screens
 ON_DATABASE = {"new-screens": check_new_screens_on_database,
                "summary": check_summary_workbook_on_database,
+               "lot-limits": check_lot_limits_on_database,
                "quality-lines": check_quality_lines_on_database,
                "inactive": check_inactive_models_on_database}
 
