@@ -85,3 +85,32 @@ def test_a_part_that_could_not_be_worked_out_is_named_never_an_empty_sheet(db, t
     assert "Could not be worked out" in summary and "the logs table could not be read" in summary
     line = " ".join(str(v) for r in _rows(wb["Station by station"]) for v in r if v is not None)
     assert "could not be worked out" in line and "the logs table could not be read" in line
+
+
+def test_text_that_looks_like_a_formula_stays_text(tmp_path):
+    """A model name, a log's words or an error come from files: one that starts with "=" must not
+    become a live formula in Excel (openpyxl stores such text as a formula unless told otherwise).
+    Invented stand-in for an OverviewData: only what the writer reads."""
+    import zipfile
+    from types import SimpleNamespace
+    from laser_trim_analyzer.export.overview_summary import export_overview_summary
+    from laser_trim_analyzer.gui.qt.model_data import Col, Sheet
+
+    evil = '=HYPERLINK("http://invented.test","x")'
+    views = {"models": Sheet("models", "Model by model", [Col("Model"), Col("Units trimmed", "int")],
+                             [[evil, 3], ["+cmd", 4], ["-2+3", 5], ["@SUM(A1)", 6]]),
+             "line": Sheet("line", "Station by station", [Col("Station")], [["Laser trim"]]),
+             "months": Sheet("months", "Month by month", [Col("Month")], [["2026-05"]])}
+    tile = {"big": "1.0", "unit": "%", "word": "final yield", "small": evil}
+    data = SimpleNamespace(views=views, span=evil, failed={"smoothness": evil},
+                           tiles={k: dict(tile) for k in ("trim", "ft", "sm", "money")})
+    out = export_overview_summary(data, tmp_path / "plant.xlsx")
+
+    with zipfile.ZipFile(out) as z:
+        sheets = [n for n in z.namelist() if n.startswith("xl/worksheets/")]
+        assert sheets and not [n for n in sheets if b"<f>" in z.read(n) or b"<f " in z.read(n)]
+    wb = openpyxl.load_workbook(out)
+    assert [r[0] for r in wb["Model by model"].iter_rows(min_row=2, values_only=True)] == [
+        evil, "+cmd", "-2+3", "@SUM(A1)"]
+    text = [v for r in wb["Summary"].iter_rows(values_only=True) for v in r if v is not None]
+    assert evil in text

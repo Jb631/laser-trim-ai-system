@@ -63,3 +63,12 @@ def test_a_passing_unit_says_nothing_about_offsets(drawn):
     assert drawn("trim", PASSING) == "No final test is linked to this trim file."
     assert drawn("final_test", PASSING) == ("The final test as the app grades it: its own correction, "
                                             "its own limits.")
+
+
+def test_every_test_process_draws_off_screen():
+    """No test may put a window on James's screen (2026-12-17: a gate run took the Mac's focus).
+    tests/conftest.py sets both before any test file imports Qt or matplotlib; this file does not
+    set them itself, so only conftest can make this pass."""
+    import os
+    assert os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+    assert os.environ.get("MPLBACKEND") == "Agg"

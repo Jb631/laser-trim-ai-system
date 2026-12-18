@@ -1,7 +1,14 @@
+import os
 import sys
 from pathlib import Path
 
-import pytest
+# No test may put a window on James's screen (2026-12-17: a gate run took the Mac's focus). Set
+# before anything imports Qt or matplotlib: Qt draws off-screen, matplotlib draws to images. A file
+# that sets its own value first keeps it.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("MPLBACKEND", "Agg")
+
+import pytest  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
