@@ -896,9 +896,89 @@ class Analyzer:
             )
             fo = float(result.x[0])
             fk = float(max(k_lo, min(k_hi, result.x[1])))
-            return fo, fk
         except Exception:
-            return initial_offset, 0.0
+            fo, fk = initial_offset, 0.0
+
+        # The search above walks a step function (a count of points out of limits) and can stop
+        # one point short of a pass -- even on a track a plain offset passes. Whether a passing
+        # pair exists is exact (`_passing_offset_and_k`), so ask only when the search left a point
+        # out: an answer that already passes is returned exactly as it always was, and no stored
+        # figure of a passing track moves.
+        if objective((fo, fk)) >= 1e6:
+            exact = self._passing_offset_and_k(
+                errors, upper_limits, lower_limits, theory_volts, k_bounds, exclude_indices)
+            if exact is not None:
+                return exact
+        return fo, fk
+
+    def _passing_offset_and_k(
+        self,
+        errors: List[float],
+        upper_limits: List[float],
+        lower_limits: List[float],
+        theory_volts: List[float],
+        k_bounds: Tuple[float, float],
+        exclude_indices: Optional[Set[int]] = None,
+    ) -> Optional[Tuple[float, float]]:
+        """An (offset, k) that puts EVERY graded point inside its limits, or None if there is none.
+
+        Exact, not a search over a step function. With k fixed, the offsets that pass are
+
+            [ max_i(lower_i - error_i - theory_i*k) ,  min_i(upper_i - error_i - theory_i*k) ]
+
+        and the width of that interval is a concave function of k (a minimum of straight lines
+        minus a maximum of straight lines). Its largest value over the allowed k range is found by
+        golden section; if it is positive a pass exists, and the answer is that k with the offset
+        in the middle of its interval -- as much room on both sides as the track has. A graded
+        point with no reading can never pass (`_count_fail_points` counts it), so such a track has
+        no passing pair. Measured 2026-12-18: 98 laser-trim and 78 final-test tracks in the work
+        database were stored FAIL although this returns a pair for them.
+        """
+        n = min(len(errors), len(upper_limits), len(lower_limits), len(theory_volts))
+        low, high, theory = [], [], []
+        for i in range(n):
+            if exclude_indices and i in exclude_indices:
+                continue
+            ul, ll = upper_limits[i], lower_limits[i]
+            if ul is None or ll is None or np.isnan(ul) or np.isnan(ll):
+                continue
+            e = errors[i]
+            if e is None or np.isnan(e):
+                return None                      # graded, and no reading: nothing passes it
+            t = theory_volts[i]
+            low.append(ll - e)
+            high.append(ul - e)
+            theory.append(0.0 if t is None or np.isnan(t) else float(t))
+        if not low:
+            return None
+        low_a, high_a, theory_a = np.array(low), np.array(high), np.array(theory)
+
+        def room(k: float) -> float:
+            return float(np.min(high_a - theory_a * k) - np.max(low_a - theory_a * k))
+
+        k_lo, k_hi = k_bounds
+        candidates = [k for k in (k_lo, k_hi, 0.0) if k_lo <= k <= k_hi]
+        a, b = k_lo, k_hi
+        golden = (np.sqrt(5.0) - 1.0) / 2.0
+        x1, x2 = b - golden * (b - a), a + golden * (b - a)
+        f1, f2 = room(x1), room(x2)
+        for _ in range(80):
+            if f1 < f2:
+                a, x1, f1 = x1, x2, f2
+                x2 = a + golden * (b - a)
+                f2 = room(x2)
+            else:
+                b, x2, f2 = x2, x1, f1
+                x1 = b - golden * (b - a)
+                f1 = room(x1)
+        candidates += [float(x1), float(x2)]
+        best_k = max(candidates, key=room)
+        # Less room than rounding can be trusted with is no pass: `_count_fail_points` compares
+        # with strict > and <, and an interval this thin would turn on the last bit of a float.
+        if room(best_k) <= 1e-9:
+            return None
+        offset = (float(np.max(low_a - theory_a * best_k)) + float(np.min(high_a - theory_a * best_k))) / 2.0
+        return offset, float(best_k)
 
     def _calculate_optimal_offset(
         self,
