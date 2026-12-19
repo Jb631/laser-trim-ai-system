@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from statistics import fmean, stdev
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from sqlalchemy import bindparam, text
 
@@ -46,10 +46,40 @@ def when(value) -> Optional[datetime]:
         return None
 
 
+class Loss(NamedTuple):
+    """One model at one station (the Overview's Station by station): what it lost there, of what
+    was checked (None for a return: nothing is checked, so there is no rate), and where it ranks
+    among the models by count lost (1 = lost the most; None = lost nothing)."""
+    lost: int
+    checked: Optional[int]
+    rank: Optional[int]
+
+    @property
+    def rate(self) -> Optional[float]:
+        return 100.0 * self.lost / self.checked if self.checked else None
+
+    @property
+    def rate_words(self) -> Optional[str]:
+        """The rate as the list says it: whole per cent, and "<1%" for a loss under one per cent --
+        never "0%" for a model that lost something. None when nothing was checked."""
+        rate = self.rate
+        if rate is None:
+            return None
+        return ("<1" if self.lost and rate < 1 else f"{rate:.0f}") + "%"
+
+    @property
+    def worst(self) -> bool:
+        """One of the LOSS_WORST models that lose the most at this station (drawn red)."""
+        return self.rank is not None and self.rank <= LOSS_WORST
+
+
+LOSS_WORST = 3
+
+
 @dataclass(frozen=True)
 class Col:
     title: str
-    kind: str = "text"            # text date int num pct flag status cell
+    kind: str = "text"            # text date int num pct flag status cell loss
     dec: Optional[int] = None
 
     @property
@@ -58,11 +88,16 @@ class Col:
 
     @property
     def right(self) -> bool:
-        return self.numeric or self.kind == "cell"
+        return self.numeric or self.kind in ("cell", "loss")
 
     def show(self, v) -> str:
         if v is None or v == "":
-            return "—" if self.numeric or self.kind in ("flag", "date") else ""
+            return "—" if self.numeric or self.kind in ("flag", "date", "loss") else ""
+        if self.kind == "loss":
+            if v.checked is None:
+                return f"{v.lost:,} units"
+            words = v.rate_words
+            return f"{v.lost:,} of {v.checked:,}" + (f" · {words}" if words else "")
         if self.kind == "date":
             return v.strftime("%Y-%m-%d")
         if self.kind == "flag":

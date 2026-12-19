@@ -88,10 +88,8 @@ def test_the_month_by_month_list_names_every_figure(db):
     assert may[heads.index("Units final-tested")] == 3
 
 
-def test_station_by_station_puts_the_logs_and_the_app_in_james_order(db, tmp_path):
+def _seed_logs(db, tmp_path):
     from laser_trim_analyzer.core import quality_logs as QL
-    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
-    _seed(db)
     D_ = D(2026, 5, 2)
     QL.read_into(db, "inspection", inspection_file(tmp_path, rows=[
         [1, D_, "Element Plate", "6607", "6607", None, 100, 30, "None", None, None, None],
@@ -102,8 +100,14 @@ def test_station_by_station_puts_the_logs_and_the_app_in_james_order(db, tmp_pat
         [6, D_, "Receiving", "W-1", "W-1", None, 9, 9, "None", None, None, None],
         [7, D(2025, 1, 2), "Element Plate", "6607", "6607", None, 500, 500, "None", None, None, None]]))
     QL.read_into(db, "returns", returns_file(tmp_path))          # dated April 2026; one counts (9001)
+
+
+def test_the_stations_along_the_line_are_the_logs_and_the_app_in_james_order(db, tmp_path):
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    _seed_logs(db, tmp_path)
     d = OverviewData(db, days=None, now=NOW)
-    line = d.views["line"]
+    line = d.stations
     heads = [c.title for c in line.cols]
     assert heads == ["Station", "Units checked", "Units lost", "Lost %", "Models losing the most", "Counted from"]
     rows = {r[0]: r for r in line.rows}
@@ -118,7 +122,85 @@ def test_station_by_station_puts_the_logs_and_the_app_in_james_order(db, tmp_pat
     assert "never received" in rows["Returns"][5]                  # what is not counted is said
     assert "inspection reports" in rows["Element plate"][5] and "unit rule" in rows["Laser trim"][5]
     d90 = OverviewData(db, days=90, now=NOW)
-    assert {r[0]: r for r in d90.views["line"].rows}["Element plate"][1:3] == [150, 35]
+    assert {r[0]: r for r in d90.stations.rows}["Element plate"][1:3] == [150, 35]
+
+
+def test_station_by_station_lists_every_model_at_every_station(db, tmp_path):
+    """The screen James saw on 2026-12-16 ("Where the loss is"): every model across the line, each
+    cell what it lost of what was checked there and where it ranks; models losing at the most
+    stations first. A number in a log the app has no file of (9001, W-1) is not a model here."""
+    from laser_trim_analyzer.gui.qt.model_data import Loss
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    _seed_logs(db, tmp_path)
+    _trim(db, "5000", 1, "PASS", day=D(2026, 5, 12), system="B")      # first by name, lost nothing: last
+    d = OverviewData(db, days=None, now=NOW)
+    grid = d.views["line"]
+    heads = [c.title for c in grid.cols]
+    assert heads == ["Model", "Element plate", "Element machined", "Laser trim", "Sub-assembly", "Final test",
+                     "Final inspection", "Returns", "Where it ranks (by count lost)", "Note"]
+    assert [c.kind for c in grid.cols[1:8]] == ["loss"] * 7
+    assert [r[0] for r in grid.rows] == ["6607", "7953", "5000"]       # 6607 is in the top five at five stations
+    a, b, c = grid.rows
+    assert c[3] == Loss(0, 1, None) and c[8] == "not in the top five anywhere"
+    assert a[1:8] == [Loss(530, 600, 1), Loss(4, 40, 1), Loss(1, 5, 1), None, Loss(1, 3, 1), Loss(2, 8, 1), None]
+    assert a[8] == "#1 plate · #1 machined · #1 laser · #1 final test · #1 final inspection"
+    assert b[1:8] == [Loss(5, 50, 2), None, Loss(1, 2, 2), None, None, None, None]   # a tie at the laser: by name
+    assert b[8] == "#2 plate · #2 laser"
+    d90 = OverviewData(db, days=90, now=NOW)                            # the period, as everywhere on the page
+    assert d90.views["line"].rows[0][1] == Loss(30, 100, 1)
+
+
+def test_the_station_cards_are_the_line_in_james_order(db, tmp_path):
+    """A card a station, over the list: what it lost of what it checked, in its own unit. A card counts
+    every row of its log -- rows naming no model, and numbers the app has no file of, too -- so it
+    can be more than its column's models add up to."""
+    from laser_trim_analyzer.core import quality_logs as QL
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    _seed_logs(db, tmp_path)
+    d = OverviewData(db, days=None, now=NOW)
+    cards = d.line_cards
+    heads = [c.title for c in d.views["line"].cols]
+    assert [c["title"] for c in cards] == [t for _k, t in QL.STATIONS]
+    assert all(c["col"] == heads.index(c["title"]) for c in cards)  # a card ranks its own column
+    by = {c["key"]: c for c in cards}
+    assert (by["plate"]["lost"], by["plate"]["checked"], by["plate"]["unit"]) == (535, 650, "elements")
+    assert (by["trim"]["lost"], by["trim"]["checked"], by["trim"]["unit"]) == (2, 7, "units")
+    assert by["trim"]["meaning"] == "not accepted at the last trim"
+    assert (by["subassembly"]["lost"], by["subassembly"]["checked"]) == (1, 10)   # no model named: card only
+    assert (by["returns"]["lost"], by["returns"]["checked"]) == (4, None)          # 9001: no file of it here
+    assert "never received" in by["returns"]["source"]
+    assert by["returns"]["note"].startswith("not counted: ") and "never received" in by["returns"]["note"]
+    assert "unit rule" in by["final_test"]["source"]
+    assert all(c["empty"] is None for c in cards if c["lost"] is not None)
+
+
+def test_a_card_says_why_it_is_empty_never_a_zero(db, tmp_path):
+    """A station with nothing to show says whether its log is not read in yet or the period has
+    nothing -- a log read in does not vouch for another one."""
+    from laser_trim_analyzer.core import quality_logs as QL
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    _seed(db)
+    by = {c["key"]: c for c in OverviewData(db, days=None, now=NOW).line_cards}
+    assert by["plate"]["lost"] is None and by["plate"]["empty"] == "not read in yet (Settings ▸ Files to read)"
+    assert by["trim"]["lost"] == 2 and by["trim"]["empty"] is None
+    QL.read_into(db, "returns", returns_file(tmp_path))
+    by = {c["key"]: c for c in OverviewData(db, days=None, now=NOW).line_cards}
+    assert by["returns"]["lost"] == 4
+    assert by["plate"]["empty"] == "not read in yet (Settings ▸ Files to read)"      # the RMA list is not the inspections
+    by = {c["key"]: c for c in OverviewData(db, days=30, now=NOW).line_cards}        # the returns are in April
+    assert by["returns"]["lost"] is None and by["returns"]["empty"] == "nothing in this period"
+
+
+def test_a_loss_cell_says_lost_of_checked_and_the_rate():
+    from laser_trim_analyzer.gui.qt.model_data import Col, Loss
+    c = Col("Element plate", "loss")
+    assert c.show(Loss(854, 1344, 1)) == "854 of 1,344 · 64%"
+    assert c.show(Loss(1, 1303, 9)) == "1 of 1,303 · <1%"           # a loss never reads as 0%
+    assert c.show(Loss(0, 28, None)) == "0 of 28 · 0%"
+    assert c.show(Loss(89, None, 1)) == "89 units"                  # a return is not checked: no rate
+    assert c.show(None) == "—" and c.right
 
 
 def test_model_by_model_carries_each_models_losses_along_the_line(db, tmp_path):

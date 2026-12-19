@@ -1434,6 +1434,25 @@ tolerance ("min/max are tolerances in themselves") — which is what the code do
         `--only month-chart` (90 days and the whole record, 208 months on the 11 Dec copy); the QA
         render draws the whole record -- each made to fail first. Every V6 feature is now carried
         over or deliberately retired (V5's file-counted exec workbook and Trends PDFs, told 12-17).
+      - [x] **Overview ▸ Station by station is the "Where the loss is" screen** (you, at work,
+        2026-12-18: "i pulled at work and pointed it to my logs but i dont have the screen on the
+        app that shows all the processes"). The screen you saw four times on 12-16/17 had never been
+        built: K7 shipped a plain eight-row list behind the second button instead. Now: seven cards
+        across the top in your order -- plate, machined, laser trim ⇄ sub-assembly ("order varies
+        by model"), final test, final inspection, returns -- each lost of checked in its own unit
+        and the rate on one 0-100% scale (a card with nothing says whether its log is not read in
+        or the period is empty; the returns card says what it does not count); below, every model at
+        every station, each cell lost of checked with the rate and a bar, red for the three models
+        losing the most there, and where the model ranks; models in the top five at the most
+        stations first. Click a card (or a heading) to rank the models by that station. A card
+        counts every row of its log; the list only models the app has files of (12 months on the
+        11 Dec copy with the 16 Dec logs: 134 models; 43 of the 90-day 80 sub-assembly losses are on
+        part numbers with no trim or test file). In Excel the station totals get their own sheet
+        ("Stations along the line") and each Station by station cell is three numbers: lost,
+        checked, lost %. `overview_data._by_model_along_the_line`, `model_data.Loss`, `grid.LossCell`.
+        Sweep `--only quality-lines` adds the cards, the trim and final test cells against the
+        rule, every model's log cells against SQL (142 cells / 95 models at 90 days), and the
+        ranks; `--only summary` reads the three numbers -- each made to fail first.
 
 ## I. The app as an .exe for a coworker — James, 2026-09-30 — RETIRED 2026-12-17
 

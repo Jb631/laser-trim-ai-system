@@ -1588,9 +1588,12 @@ def check_lot_limits_on_database(db, raw=None) -> None:
 def check_summary_workbook_on_database(db, raw=None) -> None:
     """The plant summary workbook (Overview ▸ Export summary, 2026-12-17) is the Overview's own
     figures. Written from the page's data at its 90 days and over the whole record, then read back:
-    the Summary sheet and every list (an empty Drift watch: headings only, its line on the Summary); every list is the screen's, cell for cell; its numbers
-    are numbers Excel can add; the Summary sheet names the period, every figure with the words
-    under it, and anything that could not be worked out. Made to FAIL first
+    the Summary sheet and every list (an empty Drift watch: headings only, its line on the Summary),
+    with the stations the Station by station cards show on a sheet of their own before it; every list
+    is the screen's, cell for cell -- a Station by station cell ("530 of 600 · 88%") as its three
+    numbers, lost, checked and the rate; its numbers are numbers Excel can add; the Summary sheet
+    names the period, every figure with the words under it, and anything that could not be worked
+    out. Made to FAIL first
     (tests/test_sweep_new_screens.py): a row left out, numbers written as words, a figure left off.
     Nothing to compare is a WARN, never a PASS."""
     import tempfile
@@ -1604,6 +1607,26 @@ def check_summary_workbook_on_database(db, raw=None) -> None:
         except (TypeError, ValueError):                  # a number written as words, for one
             return f"<not a {col.kind}: {v!r}>"
 
+    def heads(sheet):                                    # a loss cell is three columns: lost, checked, rate
+        return [h for c in sheet.cols for h in ([f"{c.title} lost", f"{c.title} checked", f"{c.title} lost %"]
+                                                if c.kind == "loss" else [c.title])]
+
+    def same(sheet, want, have):
+        k = 0
+        for c, v in zip(sheet.cols, want):
+            if c.kind == "loss":
+                exp, got = ([None] * 3 if v is None else [v.lost, v.checked, v.rate]), list(have[k:k + 3])
+                k += 3
+                if any((a is None) != (b is None) or (a is not None and (not isinstance(b, (int, float))
+                                                                         or abs(a - b) > 1e-9))
+                       for a, b in zip(exp, got)):
+                    return False
+            else:
+                if shown(c, v) != shown(c, have[k] if k < len(have) else None):
+                    return False
+                k += 1
+        return True
+
     with tempfile.TemporaryDirectory() as tmp:
         for days, label in ((90, "90 days"), (None, "whole record")):
             ov = OverviewData(db, days=days)
@@ -1613,11 +1636,16 @@ def check_summary_workbook_on_database(db, raw=None) -> None:
                 got = {t: [list(r) for r in wb[t].iter_rows(values_only=True)] for t in wb.sheetnames}
             finally:
                 wb.close()
+            lists = []
+            for key, title in VIEWS:                     # the stations the cards show, before their list
+                if key == "line":
+                    lists.append((ov.stations, "Stations along the line", key))
+                lists.append((ov.views[key], title, key))
             check(f"summary workbook: a Summary sheet and the Overview's lists ({label})",
-                  list(got) == ["Summary"] + [t for _k, t in VIEWS], f"sheets {list(got)}")
+                  list(got) == ["Summary"] + [t for _s, t, _k in lists], f"sheets {list(got)}")
             numbers, words = 0, []
-            for key, title in VIEWS:
-                sheet, rows = ov.views[key], got.get(title) or []
+            for sheet, title, key in lists:
+                rows = got.get(title) or []
                 why = ov.failed.get(osum.PART_OF[key])
                 if why is not None:
                     first = " ".join(str(v) for v in (rows[0] if rows else []) if v is not None)
@@ -1626,23 +1654,25 @@ def check_summary_workbook_on_database(db, raw=None) -> None:
                     continue
                 if not sheet.rows and key == "drift":   # an empty drift watch is an answer; the Summary
                     check(f"summary workbook: {title} is the screen's empty list, its headings only ({label})",
-                          rows == [[c.title for c in sheet.cols]], f"{len(rows)} rows written")  # sheet says which
+                          rows == [heads(sheet)], f"{len(rows)} rows written")  # sheet says which
                     continue
                 if not sheet.rows:
                     warn(f"summary workbook: {title} has no rows on the screen ({label}) -- checked on nothing")
                     continue
                 apart = [i for i, (want, have) in enumerate(zip(sheet.rows, rows[1:]), start=2)
-                         if [shown(c, v) for c, v in zip(sheet.cols, want)] != [shown(c, v) for c, v in zip(sheet.cols, have)]]
+                         if not same(sheet, want, have)]
                 check(f"summary workbook: {title} is the screen's list, cell for cell ({label})",
-                      rows[:1] == [[c.title for c in sheet.cols]] and len(rows) - 1 == len(sheet.rows) and not apart,
+                      rows[:1] == [heads(sheet)] and len(rows) - 1 == len(sheet.rows) and not apart,
                       f"{len(rows) - 1:,} rows written, {len(sheet.rows):,} on the screen"
                       + (f"; rows that differ from the screen's: {apart[:5]}" if apart else ""))
+                numeric = [c.numeric or c.kind == "loss" for c in sheet.cols for _part in range(3 if c.kind == "loss" else 1)]
+                titles = heads(sheet)
                 for have in rows[1:]:
-                    for c, v in zip(sheet.cols, have):
-                        if c.numeric and v is not None:
+                    for is_number, t, v in zip(numeric, titles, have):
+                        if is_number and v is not None:
                             numbers += 1
                             if isinstance(v, bool) or not isinstance(v, (int, float)):
-                                words.append(f"{title} › {c.title}: {v!r}")
+                                words.append(f"{title} › {t}: {v!r}")
             if not numbers:
                 warn(f"summary workbook: no number in any list ({label}) -- checked on nothing")
             else:
@@ -1659,6 +1689,70 @@ def check_summary_workbook_on_database(db, raw=None) -> None:
                   f"{'there' if ov.drift_note in text else 'MISSING'}")
 
 
+def _check_line_models(ov, raw, label, station_rows, u, f, files) -> None:
+    """Station by station's cards and its list of models, in one window (check_quality_lines)."""
+    from laser_trim_analyzer.core import quality_logs as QL
+    grid = ov.views["line"]
+    heads = [c.title for c in grid.cols]
+    cards = ov.line_cards
+    off = [c["title"] for (st, title), c in zip(QL.STATIONS, cards)
+           if (c["key"], c["title"]) != (st, title) or c["col"] != heads.index(title)
+           or (c["checked"], c["lost"]) != tuple((station_rows.get(title) or [None] * 3)[1:3])]
+    check(f"station by station: the cards are the stations in James's order, each its row and its column ({label})",
+          len(cards) == len(QL.STATIONS) and not off,
+          f"{[c['title'] for c in cards]}" + (f"; not as their station: {off}" if off else ""))
+
+    def total(title):
+        cells = [r[heads.index(title)] for r in grid.rows if r[heads.index(title)] is not None]
+        return sum(c.lost for c in cells), sum(c.checked for c in cells)
+    n_trim = u["gradeable_units"] or 0
+    want_trim = (n_trim - round((u["final_yield"] or 0) * n_trim / 100.0), n_trim) if n_trim else (0, 0)
+    want_ft = (f["failed_units"], f["gradeable_units"]) if f["gradeable_units"] else (0, 0)
+    if not n_trim and not f["gradeable_units"]:
+        warn(f"station by station: no trimmed or final-tested unit ({label}) -- the list's cells checked on nothing")
+    else:
+        check(f"station by station: the list's laser trim and final test cells add up to the rule ({label})",
+              total("Laser trim") == want_trim and total("Final test") == want_ft,
+              f"laser trim cells {total('Laser trim')} (lost, units), rule {want_trim}; final test cells "
+              f"{total('Final test')}, rule {want_ft}")
+    if files:
+        since = "" if ov.cutoff is None else ov.cutoff.strftime("%Y-%m-%d %H:%M:%S.%f")
+        listed = {r[0]: r for r in grid.rows}
+        wrong, compared = [], 0
+        for st, title in QL.STATIONS:
+            if st in ("trim", "final_test"):
+                continue
+            k = heads.index(title)
+            sql = {m: (int(lost), None if st == "returns" else int(chk)) for m, lost, chk in raw.execute(
+                "SELECT model, COALESCE(SUM(lost), 0), COALESCE(SUM(checked), 0) FROM quality_log_rows "
+                "WHERE counted = 1 AND log IN ('inspection', 'returns') AND station = ? AND day >= ? "
+                "AND model IS NOT NULL GROUP BY model", (st, since))}
+            for m, r in listed.items():
+                have = None if r[k] is None else (r[k].lost, r[k].checked)
+                compared += m in sql
+                if have != sql.get(m):
+                    wrong.append(f"{m} at {title.lower()}: cell {have}, SQL {sql.get(m)}")
+        if not compared:
+            warn(f"station by station: no model in the list has a counted log row ({label}) -- its log cells "
+                 "are checked on nothing")
+        else:
+            check(f"station by station: every model's log cells are this file's SQL for that model ({label})",
+                  not wrong, "; ".join(wrong[:5]) or f"{compared:,} cells compared over {len(listed):,} models")
+    bad = []
+    for k, title in enumerate(heads):
+        if grid.cols[k].kind != "loss":
+            continue
+        cells = [(r[0], r[k]) for r in grid.rows if r[k] is not None]
+        place = {m: i + 1 for i, (m, c) in enumerate(sorted((mc for mc in cells if mc[1].lost),
+                                                            key=lambda mc: (-mc[1].lost, mc[0])))}
+        bad += [f"{m} at {title.lower()}: rank {c.rank}, place {place.get(m)}" for m, c in cells if c.rank != place.get(m)]
+    if not grid.rows:
+        warn(f"station by station: no model in the list ({label}) -- its ranks are checked on nothing")
+    else:
+        check(f"station by station: every cell's rank is its place by count lost ({label})",
+              not bad, "; ".join(bad[:5]) or f"{len(grid.rows):,} models ranked at {len(cards)} stations")
+
+
 def check_quality_lines_on_database(db, raw) -> None:
     """The quality logs and the plant page's station and month lists (TRACKER K7, 2026-12-17):
       * the log reader: every log read into the copy holds what its file gives NOW -- as many rows
@@ -1668,12 +1762,18 @@ def check_quality_lines_on_database(db, raw) -> None:
         James's order; each station from the logs shows this file's own SQL over quality_log_rows
         (counted rows of the inspection reports and the RMA list, from the page's cutoff on); laser
         trim and final test show the unit rule's units and the units it lost -- the tiles' figures;
+      * Station by station's list of models (the screen James saw on 2026-12-16, built 2026-12-18),
+        in the same two windows: the cards are the stations in his order, each its station's row and
+        its list column; the laser trim and final test cells add up to the unit rule's units and
+        losses; every model's log cells are this file's own SQL for that model; every cell's rank is
+        its place among the models by count lost (ties by name) -- the red and "where it ranks";
       * Month by month: the months add up to the unit rule's units and final passes over the
         list's own window, at both stations, and every month's lasers add up to its all-lasers
         column.
     Made to FAIL first (tests/test_sweep_quality_lines.py): a row lost from a log, a station's
-    losses changed, a trim row showing first-pass, a laser dropped, a month dropped. No log read
-    into the copy is a WARN, never a PASS."""
+    losses changed, a trim row showing first-pass, a model's log cell, trim cells at first pass, a
+    rank off by one, two cards swapped, a laser dropped, a month dropped. No log read into the copy
+    is a WARN, never a PASS."""
     from laser_trim_analyzer.core import quality_logs as QL
     from laser_trim_analyzer.core.yield_stats import compute_ft_unit_yield, compute_unit_yield
     from laser_trim_analyzer.gui.qt.model_data import period_cutoff
@@ -1713,7 +1813,7 @@ def check_quality_lines_on_database(db, raw) -> None:
     by_title["Other inspections"] = QL.OTHER_INSPECTION
     for days, label in ((90, "90 days"), (None, "whole record")):
         ov = OverviewData(db, days=days)
-        sheet = ov.views["line"]
+        sheet = ov.stations
         rows = {r[0]: r for r in sheet.rows}
         check(f"station by station: the stations in James's order ({label})",
               [r[0] for r in sheet.rows] == order and not ov.failed,
@@ -1737,6 +1837,7 @@ def check_quality_lines_on_database(db, raw) -> None:
                   fr[1] == f["gradeable_units"] and fr[2] == f["failed_units"] == ov.tiles["ft"].get("lost"),
                   f"row {fr[1]} checked, {fr[2]} lost; rule {f['gradeable_units']} units, {f['failed_units']} failed; "
                   f"tile {ov.tiles['ft'].get('lost')}")
+        _check_line_models(ov, raw, label, rows, u, f, files)
         if not files:
             continue
         since = "" if ov.cutoff is None else ov.cutoff.strftime("%Y-%m-%d %H:%M:%S.%f")

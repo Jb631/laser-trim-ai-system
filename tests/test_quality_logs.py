@@ -44,7 +44,11 @@ INSPECTION_HEAD = ["ir_number", "date", "inspection_category", "model_number", "
 
 
 def inspection_file(tmp_path, name="Inspection_Reports_v3.xlsx", rows=None):
-    rows = rows if rows is not None else [
+    rows = rows if rows is not None else INSPECTION_ROWS
+    return _book(tmp_path / name, "Inspection_Reports_Full", 1, INSPECTION_HEAD, rows)
+
+
+INSPECTION_ROWS = [
         [101, D(2026, 3, 2), "Element Plate", "9001-1 REV B", "9001-1", None, 100, 40, "Resistance Failure", "VENDOR X", "INSPECTOR Y", 555],
         [102, D(2026, 3, 3), "Element Machined", "9001-1", "9001-1", None, 50, 5, "None", None, None, None],
         [103, D(2026, 3, 4), "Sub-Assembly", "9002-A", "9002-A", None, 20, 1, "Dimensional Failure", None, None, None],
@@ -53,8 +57,7 @@ def inspection_file(tmp_path, name="Inspection_Reports_v3.xlsx", rows=None):
         [106, D(2026, 3, 7), "Final Inspection", "9003", "9003", None, None, 2, "None", None, None, None],
         [107, D(2026, 3, 8), "Final Inspection", "9003", "9003", None, 2, 5, "None", None, None, None],
         [108, None, "Final Inspection", "9003", "9003", None, 9, 0, "None", None, None, None],
-    ]
-    return _book(tmp_path / name, "Inspection_Reports_Full", 1, INSPECTION_HEAD, rows)
+]
 
 
 RMA_HEAD = ["RA #", "Issued Date", "Receiv'd Date", "Closed Date", "Status", "Customer Name", "Betatronix Model #",

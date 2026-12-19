@@ -208,8 +208,8 @@ def test_the_overview_list_switches_between_models_stations_and_months(win, qapp
     page = win.pages["overview"]
     assert page.grid.sheet.key == "models"
     page.clicked("view", 1)
-    assert page.grid.sheet.key == "line" and page.grid.sheet.rows[0][0] == "Element plate"
-    assert [r[0] for r in page.grid.sheet.rows][2] == "Laser trim"
+    assert page.grid.sheet.key == "line" and page.grid.sheet.cols[0].title == "Model"
+    assert sorted(r[0] for r in page.grid.sheet.rows) == ["6607", "7953"]     # every model along the line
     page.clicked("view", 2)
     assert page.grid.sheet.key == "months" and page.grid.sheet.rows[0][0].startswith("May 2026")
     page._open_row(page.table.model().index(0, 0))          # a month is not a model: nothing opens
@@ -413,7 +413,8 @@ def test_the_overview_exports_its_summary_for_the_period_on_screen(win, qapp, tm
     assert _settle(qapp, lambda: out.exists() and "Saved" in win.status.text())
     assert asked and asked[0].endswith(".xlsx") and "90 days" in Path(asked[0]).name
     wb = openpyxl.load_workbook(out)
-    assert wb.sheetnames == ["Summary", "Model by model", "Station by station", "Month by month", "Drift watch"]
+    assert wb.sheetnames == ["Summary", "Model by model", "Stations along the line", "Station by station",
+                             "Month by month", "Drift watch"]
     summary = " ".join(str(v) for r in wb["Summary"].iter_rows(values_only=True) for v in r if v is not None)
     assert page.data.span in summary
 
@@ -614,5 +615,42 @@ def test_month_by_month_draws_each_stations_yield_over_the_list_and_a_bar_finds_
     at = bars[-1][0].center() * page.zoom()
     QTest.mouseClick(page, Qt.LeftButton, Qt.NoModifier, QPoint(int(at.x()), int(at.y())))
     assert page.search.text() == "May 2026" and len(page.grid.view) == 1
-    page.clicked("view", 1)
+    page.clicked("view", 0)                                  # a list with nothing drawn over it
     assert page.table.geometry().top() == normal_top
+
+
+def test_station_by_station_draws_a_card_a_station_over_every_model_and_a_card_ranks_its_station(win, qapp):
+    """The screen James saw on 2026-12-16, in the app (he looked for it at work on 2026-12-18): the
+    line in his order as seven cards over every model, each cell lost of checked with its rate; a
+    card clicked ranks the models by that station. Only on that list: the others keep their rows."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    from laser_trim_analyzer.gui.qt.grid import LossCell
+    page = win.pages["overview"]
+    page.clicked("view", 0)
+    page.repaint()
+    assert not any(k == "station" for _r, k, _a in page.hits)
+    normal_top, normal_row = page.table.geometry().top(), page.table.verticalHeader().defaultSectionSize()
+    page.clicked("view", 1)
+    page.repaint()
+    cards = [(r, a) for r, k, a in page.hits if k == "station"]
+    heads = [c.title for c in page.grid.sheet.cols]
+    assert [heads[col] for _r, (col, _tip) in cards] == ["Element plate", "Element machined", "Laser trim",
+                                                         "Sub-assembly", "Final test", "Final inspection", "Returns"]
+    assert all(a.left() < b.left() for (a, _x), (b, _y) in zip(cards, cards[1:]))      # left to right, in order
+    lowest = max(r.bottom() for r, _a in cards) * page.zoom()
+    assert page.table.geometry().top() > lowest > normal_top                            # the list is below them
+    assert all(isinstance(page.table.itemDelegateForColumn(k), LossCell) for k in range(1, 8))
+    assert page.table.verticalHeader().defaultSectionSize() > normal_row                # room for the rate bar
+    trim_tip = cards[2][1][1]
+    assert "Laser trim" in trim_tip and "unit rule" in trim_tip
+    at = cards[2][0].center() * page.zoom()
+    QTest.mouseClick(page, Qt.LeftButton, Qt.NoModifier, QPoint(int(at.x()), int(at.y())))
+    header = page.table.horizontalHeader()
+    assert header.sortIndicatorSection() == 3 and header.sortIndicatorOrder() == Qt.DescendingOrder
+    lost = [r[3].lost for r in page.grid.view if r[3] is not None]
+    assert lost == sorted(lost, reverse=True) and lost
+    page.clicked("view", 0)
+    assert page.table.geometry().top() == normal_top
+    assert page.table.verticalHeader().defaultSectionSize() == normal_row
+    assert not any(isinstance(page.table.itemDelegateForColumn(k), LossCell) for k in range(page.grid.columnCount()))

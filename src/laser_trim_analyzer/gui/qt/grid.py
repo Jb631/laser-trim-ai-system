@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Callable, List, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
 
 from laser_trim_analyzer.gui.qt import theme
 from laser_trim_analyzer.gui.qt.model_data import Sheet
@@ -51,6 +51,12 @@ class Grid(QtCore.QAbstractTableModel):
         v = self.view[index.row()][index.column()]
         if role == Qt.DisplayRole:
             return col.show(v)
+        if role == Qt.UserRole:                       # what a drawn cell (LossCell) draws
+            return v
+        if role == Qt.ToolTipRole and col.kind == "loss" and v is not None:
+            rank = f" · #{v.rank} here by count lost" if v.rank else ""
+            what = "returned for a problem with the unit" if v.checked is None else "lost of checked, and the rate"
+            return f"{self.view[index.row()][0]}, {col.title}: {col.show(v)} ({what}){rank}"
         if role == Qt.ToolTipRole:                    # words cut short by the column read in full on hover
             text = col.show(v)
             return text if (not col.numeric and text not in ("", "—")) else None
@@ -87,6 +93,8 @@ class Grid(QtCore.QAbstractTableModel):
 
         def key(r):
             v = r[k]
+            if kind == "loss":                     # by count lost, as the station's ranks are
+                return (0, v.lost, v.rate or 0.0, "")
             if kind == "cell":                     # a figure already written out: "1,004.5"
                 try:
                     return (0, float(str(v).replace(",", "").replace("$", "").replace("%", "")), "")
@@ -134,6 +142,61 @@ class Grid(QtCore.QAbstractTableModel):
         return self.sheet.record.get(id(self.view[view_row]))
 
 
+class LossCell(QtWidgets.QStyledItemDelegate):
+    """A Station by station cell, drawn as James saw it on 2026-12-16: what the model lost there of
+    what was checked, the rate at the right, and a bar under them on one 0-100% scale (the same scale
+    in every cell) -- red, on a red ground, for the three models that lose the most at that station."""
+
+    def paint(self, painter, option, index):
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""                                  # the row's ground and selection, without the words
+        style = opt.widget.style() if opt.widget is not None else QtWidgets.QApplication.style()
+        style.drawControl(QtWidgets.QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        v = index.data(Qt.UserRole)
+        r = QRectF(option.rect).adjusted(6, 3, -8, -3)
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        if v is None:
+            painter.setPen(QtGui.QColor(theme.FAINT))
+            painter.setFont(theme.font(12.5))
+            painter.drawText(r.adjusted(8, 0, 0, 0), int(Qt.AlignLeft | Qt.AlignVCenter), "—")
+            painter.restore()
+            return
+        if v.worst:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme.C(theme.BAD, 30))
+            painter.drawRoundedRect(r, 6, 6)
+        line = QRectF(r.left() + 8, r.top() + 3, r.width() - 16, 18)
+        big = theme.font(13, medium=True, mono=True)
+        painter.setFont(big)
+        painter.setPen(QtGui.QColor(theme.TEXT if v.lost else theme.DIM))
+        lost = f"{v.lost:,}"
+        painter.drawText(line, int(Qt.AlignLeft | Qt.AlignVCenter), lost)
+        x = line.left() + QtGui.QFontMetrics(big).horizontalAdvance(lost) + 6
+        painter.setFont(theme.font(11.5))
+        painter.setPen(QtGui.QColor(theme.DIM))
+        rest = "units" if v.checked is None else f"of {v.checked:,}"
+        painter.drawText(QRectF(x, line.top(), line.right() - x, line.height()), int(Qt.AlignLeft | Qt.AlignVCenter), rest)
+        rate = v.rate
+        if rate is not None:
+            text = v.rate_words
+            painter.setFont(theme.font(11.5, mono=True))
+            painter.setPen(QtGui.QColor(theme.TEXT if v.worst else theme.DIM))
+            painter.drawText(line, int(Qt.AlignRight | Qt.AlignVCenter), text)
+            bar = QRectF(line.left(), r.bottom() - 9, line.width(), 4)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme.C(theme.BG3))
+            painter.drawRoundedRect(bar, 2, 2)
+            if v.lost:
+                painter.setBrush(theme.C(theme.BAD if v.worst else theme.ACCENT))
+                painter.drawRoundedRect(QRectF(bar.left(), bar.top(), max(3.0, bar.width() * min(rate, 100.0) / 100.0), 4), 2, 2)
+        painter.restore()
+
+
+ROW_H, LOSS_ROW_H = 30, 44            # a list's rows; a list of loss cells has a bar under its words
+
+
 def make_table(parent) -> QtWidgets.QTableView:
     """A list as every page shows it: whole-row selection, click a heading to sort, no grid lines."""
     t = QtWidgets.QTableView(parent)
@@ -144,7 +207,7 @@ def make_table(parent) -> QtWidgets.QTableView:
     t.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
     t.setHorizontalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
     t.verticalHeader().hide()
-    t.verticalHeader().setDefaultSectionSize(30)
+    t.verticalHeader().setDefaultSectionSize(ROW_H)
     t.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     t.horizontalHeader().setHighlightSections(False)
     t.setSortingEnabled(True)
@@ -184,7 +247,8 @@ def show_grid(table: QtWidgets.QTableView, grid: Grid, *, widest: int = 340) -> 
     sample = grid.view[:200]                       # measured from a sample: 30,000 rows must not stall the page
     widths, grid.headings = [], {}
     for k, col in enumerate(grid.cols):
-        w = max([70] + [fm.horizontalAdvance(col.show(r[k])) + 26 for r in sample])
+        pad = 46 if col.kind == "loss" else 26     # a drawn cell's own margins and the gap after its count
+        w = max([70] + [fm.horizontalAdvance(col.show(r[k])) + pad for r in sample])
         head = col.title
         if hm.horizontalAdvance(head) + _HEAD_PAD > w:
             head = two_lines(col.title, hm.horizontalAdvance)
@@ -194,6 +258,15 @@ def show_grid(table: QtWidgets.QTableView, grid: Grid, *, widest: int = 340) -> 
         widths.append(min(w, widest))
     table.setSortingEnabled(False)                 # or setModel re-sorts by the previous list's column
     table.setModel(grid)
+    # A table keeps its per-column cell drawers across lists: the last list's go, this one's come.
+    for k in getattr(table, "_loss_cols", []):
+        table.setItemDelegateForColumn(k, None)
+    table._loss_cols = [k for k, col in enumerate(grid.cols) if col.kind == "loss"]
+    if table._loss_cols and getattr(table, "_loss_cell", None) is None:
+        table._loss_cell = LossCell(table)        # kept on the table: Qt does not own a delegate
+    for k in table._loss_cols:
+        table.setItemDelegateForColumn(k, table._loss_cell)
+    table.verticalHeader().setDefaultSectionSize(LOSS_ROW_H if table._loss_cols else ROW_H)
     header = table.horizontalHeader()
     header.setSortIndicator(-1, Qt.AscendingOrder)
     header.setMinimumHeight(hm.lineSpacing() * 2 + _HEAD_FRAME if grid.headings else 0)

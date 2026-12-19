@@ -2,9 +2,10 @@
 
 Both are a few headline figures over a list, and a row that names a model opens it. The figures
 are `OverviewData`'s (gui/qt/overview_data.py): units at both stations by the one unit rule. The
-plant's list can be had four ways: model by model, station by station along the line (the
-quality logs beside trim and final test), month by month on each laser -- with each station's final
-yield charted a bar a month over it -- and the models the drift watch flags now.
+plant's list can be had four ways: model by model; station by station -- the line in James's order
+as seven cards (the quality logs beside trim and final test) over every model at every station, the
+screen he saw on 2026-12-16; month by month on each laser, with each station's final yield charted
+a bar a month over it; and the models the drift watch flags now.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from laser_trim_analyzer.gui.qt import theme
 from laser_trim_analyzer.gui.qt.grid import Grid, make_table, show_grid
 from laser_trim_analyzer.gui.qt.model_data import Sheet
 from laser_trim_analyzer.gui.qt.overview_data import PERIODS, TREND_FEW_UNITS, VIEWS, OverviewData, trend_tip
-from laser_trim_analyzer.gui.qt.theme import ACCENT, DIM, FAINT, LINE, TEXT, WARN, C, T, card
+from laser_trim_analyzer.gui.qt.theme import ACCENT, BG2, BG3, DIM, FAINT, LINE, TEXT, WARN, C, T, card
 
 M = 28
 STATIONS = (("trim", "LASER TRIM"), ("ft", "FINAL TEST"), ("sm", "OUTPUT SMOOTHNESS"), ("money", "LOST AT FINAL TEST"))
@@ -111,6 +112,7 @@ class OverviewPage(ListPage):
     find_hint = "Find a model…"
     export_label = "Export summary"                      # the four figures and the lists, in Excel
     CHART_H = 214                                        # the month chart, over the Month by month list
+    CARDS_H = 196                                        # the station cards, over the Station by station list
 
     def __init__(self, host, parent=None):
         super().__init__(host, parent)
@@ -131,12 +133,83 @@ class OverviewPage(ListPage):
         """Whether the month chart is drawn: on Month by month, when a station has a month to show."""
         return VIEWS[self.view][0] == "months" and self.data is not None and bool(self.data.month_trends)
 
+    def carded(self) -> bool:
+        """Whether the station cards are drawn: on Station by station, once the stations are worked out."""
+        return VIEWS[self.view][0] == "line" and self.data is not None and bool(self.data.line_cards)
+
     def place(self) -> None:
         super().place()
-        if self.charted():                               # the list moves down below the chart, never under it
+        above = self.CHART_H if self.charted() else self.CARDS_H if self.carded() else 0
+        if above:                                        # the list moves down below them, never under them
             W, H = self.logical()
-            top = self.list_top + 66 + self.CHART_H
+            top = self.list_top + 66 + above
             self.table.setGeometry(self.box(M + 10, top, W - 2 * M - 20, H - top - 44 - 12))
+
+    def station_cards(self, p, r) -> None:
+        """The line in James's order (2026-12-15), as he saw it on 2026-12-16: a card a station --
+        what it lost of what it checked, in its own unit, and the rate on one 0-100% scale -- with
+        laser trim and sub-assembly marked as a pair whose order varies by model. A card clicked ranks
+        the models below by that station; the card ranking them is outlined."""
+        cards = self.data.line_cards
+        T(p, QRectF(r.left(), r.top(), r.width(), 16),
+          "Lost and checked at every station, in the order a unit meets them · below, every model: lost of checked "
+          "and the rate, one 0–100% scale, red = the three models losing the most there · click a card or a heading "
+          "to rank the models by it", 11, FAINT)
+        gap, top = 22, r.top() + 40
+        cw = (r.width() - gap * (len(cards) - 1)) / len(cards)
+        h = r.bottom() - top
+        ranked = self.table.horizontalHeader().sortIndicatorSection()
+        for i, c in enumerate(cards):
+            cr = QRectF(r.left() + i * (cw + gap), top, cw, h)
+            on = ranked == c["col"] and self.grid is not None and self.grid._sort is not None
+            p.setPen(QtGui.QPen(C(ACCENT if on else LINE), 1.5 if on else 1))
+            p.setBrush(C(BG2))
+            p.drawRoundedRect(cr, 12, 12)
+            x, w = cr.left() + 14, cw - 28
+            T(p, QRectF(x, cr.top() + 12, w, 14), c["title"].upper(), 10, ACCENT if on else DIM, medium=True, track=1.4)
+            if c["lost"] is None:
+                T(p, QRectF(x, cr.top() + 30, w, 34), "—", 26, FAINT, medium=True)
+                T(p, QRectF(x, cr.top() + 70, w, 40), c["empty"] or "", 11, DIM, wrap=True,
+                  align=(Qt.AlignLeft, Qt.AlignTop))
+            else:
+                bw = T(p, QRectF(x, cr.top() + 30, w, 34), f"{c['lost']:,}", 26, TEXT, medium=True, elide=False)
+                T(p, QRectF(x + bw + 7, cr.top() + 41, w - bw - 7, 18), c["unit"], 12, DIM)
+                if c["checked"] is None:                 # a return: nothing is checked, so no rate
+                    T(p, QRectF(x, cr.top() + 70, w, 15), c["meaning"], 11, DIM)
+                    T(p, QRectF(x, cr.top() + 88, w, h - 96), c["note"], 10, FAINT, wrap=True,
+                      align=(Qt.AlignLeft, Qt.AlignTop))
+                else:
+                    rate = c["rate"] or 0.0
+                    T(p, QRectF(x, cr.top() + 70, w, 15), f"of {c['checked']:,} checked", 11, DIM)
+                    T(p, QRectF(x, cr.top() + 70, w, 15), f"{rate:.1f}%", 12, TEXT, medium=True, mono=True,
+                      align=(Qt.AlignRight, Qt.AlignVCenter))
+                    bar = QRectF(x, cr.top() + 92, w, 5)
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(C(BG3))
+                    p.drawRoundedRect(bar, 2.5, 2.5)
+                    p.setBrush(C(ACCENT))
+                    p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(3.0, bar.width() * min(rate, 100.0) / 100.0), 5), 2.5, 2.5)
+                    T(p, QRectF(x, cr.top() + 106, w, 15), c["meaning"], 10.5, FAINT)
+            tip = (f"{c['title']}: " + (c["empty"] or f"{c['lost']:,} {c['unit']} {c['meaning']}") +
+                   f" · counted from {c['source']} · click to rank the models by it")
+            self.hits.append((cr, "station", (c["col"], tip)))
+            if i < len(cards) - 1:                       # what joins this station to the next
+                cx, cy = cr.right() + gap / 2, cr.center().y()
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QtGui.QPen(C(DIM), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                if c["key"] == "trim":                   # laser trim and sub-assembly swap places by model
+                    for dy, sgn in ((-5, 1), (5, -1)):
+                        p.drawLine(QPointF(cx - 6, cy + dy), QPointF(cx + 6, cy + dy))
+                        p.drawPolyline(QtGui.QPolygonF([QPointF(cx + sgn * 2, cy + dy - 3.5), QPointF(cx + sgn * 6, cy + dy),
+                                                        QPointF(cx + sgn * 2, cy + dy + 3.5)]))
+                    T(p, QRectF(cr.left(), top - 19, 2 * cw + gap, 14), "ORDER VARIES BY MODEL", 9.5, FAINT, medium=True,
+                      track=1.5, align=(Qt.AlignHCenter, Qt.AlignVCenter))
+                    p.setPen(QtGui.QPen(C(LINE), 1))
+                    mid = cr.right() + gap / 2
+                    for xa, xb in ((cr.left() + 14, mid - 92), (mid + 92, cr.right() + gap + cw - 14)):
+                        p.drawLine(QPointF(xa, top - 12), QPointF(xb, top - 12))
+                else:
+                    p.drawPolyline(QtGui.QPolygonF([QPointF(cx - 3, cy - 6), QPointF(cx + 3, cy), QPointF(cx - 3, cy + 6)]))
 
     def month_chart(self, p, r) -> None:
         """V6's company trend and its mini trends, on the unit rule (2026-12-17): a panel a station,
@@ -192,7 +265,7 @@ class OverviewPage(ListPage):
     def mouseMoveEvent(self, e):
         super().mouseMoveEvent(e)
         hit = self.hit_at(e.position() / self.zoom())
-        if hit and hit[0] == "month":
+        if hit and hit[0] in ("month", "station"):
             QtWidgets.QToolTip.showText(e.globalPosition().toPoint(), hit[1][1], self)
         else:
             QtWidgets.QToolTip.hideText()
@@ -224,6 +297,8 @@ class OverviewPage(ListPage):
         self.list_head(p, W, H, VIEWS[self.view][1], hint, views=[t for _k, t in VIEWS], view=self.view)
         if self.charted():
             self.month_chart(p, QRectF(M + 18, self.list_top + 70, W - 2 * M - 36, self.CHART_H - 12))
+        elif self.carded():
+            self.station_cards(p, QRectF(M + 18, self.list_top + 70, W - 2 * M - 36, self.CARDS_H - 12))
         if d is not None and d.failed:
             T(p, QRectF(M, H - 30, W - 2 * M, 18), "Could not be worked out, so it is missing here, not zero: "
               + "; ".join(f"{k} ({v})" for k, v in d.failed.items()), 12, WARN, medium=True)
@@ -242,6 +317,9 @@ class OverviewPage(ListPage):
             self.host.export_summary(self.data)
         elif kind == "month":                            # a bar of the month chart: its row in the list
             self.search.setText(arg[0])
+        elif kind == "station":                          # a station card: the models ranked by it, worst first
+            self.table.sortByColumn(arg[0], Qt.DescendingOrder)
+            self.update()
         else:
             super().clicked(kind, arg)
 
@@ -250,8 +328,9 @@ HINTS = {
     "models": ("Units, not files: a unit is a model, a shop number and a day at the laser; at final test it passes "
                "only when every test it needs passes · the “Lost at …” columns are your quality logs · "
                "double-click a model to open its page"),
-    "line": ("Laser trim and final test are the app's own unit counts; the other stations are your quality logs "
-             "(Settings ▸ Files to read) · a return is counted only when it came back for a problem with the unit"),
+    "line": ("Laser trim and final test are the app's own unit counts; the rest are your quality logs (Settings ▸ "
+             "Files to read) · a card counts every row of its log, the list only models the app has files of · "
+             "a return counts only when it came back for a problem with the unit · double-click a model for its page"),
     "months": ("A unit is counted in the month of its first cut, on the laser that cut it first; final test by the "
                "month of a unit's first test · at least the last 12 months, whatever the period"),
     "drift": ("whatever the period: the average of a model's last few lots (up to 5) against its normal when "

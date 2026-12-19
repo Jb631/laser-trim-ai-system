@@ -26,7 +26,7 @@ from laser_trim_analyzer.core.activity import trusted_until
 from laser_trim_analyzer.core.cost_priorities import charge
 from laser_trim_analyzer.core.model_names import HAND_TRIM_MODELS
 from laser_trim_analyzer.core.models import LASER_ORDER, laser_label
-from laser_trim_analyzer.gui.qt.model_data import (Col, Sheet, _n, all_models, finding_worth,
+from laser_trim_analyzer.gui.qt.model_data import (Col, Loss, Sheet, _n, all_models, finding_worth,
                                                        newest_trim_day, period_cutoff)
 
 logger = logging.getLogger(__name__)
@@ -98,6 +98,22 @@ LOG_COLUMNS = (("plate", "Lost at element plate"), ("machined", "Lost at element
                ("returns", "Returned for a problem with the unit"))
 MONTHS_AT_LEAST = 365          # the month-by-month list covers the period, and never less than a year
 
+# Station by station (the screen James saw on 2026-12-16): a card a station, then every model across
+# the line. What each station's count is counted in, and what "lost" means there.
+STATION_UNIT = {"plate": "elements", "machined": "elements", "trim": "units", "subassembly": "pieces",
+                "final_test": "units", "final_inspection": "units", "returns": "units"}
+STATION_MEANING = {"plate": "rejected at inspection", "machined": "rejected at inspection",
+                   "trim": "not accepted at the last trim", "subassembly": "rejected at inspection",
+                   "final_test": "failed at final test", "final_inspection": "rejected at inspection",
+                   "returns": "came back with a unit problem"}
+# The returns not counted, in the words the Returns card has room for (the list says them in full).
+RETURN_WHY_SHORT = {QL.UNDECIDED: "undecided", QL.PAPERWORK: "paperwork", QL.CUSTOMER_SIDE: "customer side",
+                    QL.NEVER_RECEIVED: "never received"}
+STATION_WORD = {"plate": "plate", "machined": "machined", "trim": "laser", "subassembly": "sub-assembly",
+                "final_test": "final test", "final_inspection": "final inspection", "returns": "returns"}
+RANK_TITLE = "Where it ranks (by count lost)"
+RANK_TOP = 5                   # "where it ranks" names a station when the model is in its top five there
+
 
 def _none(big="—", small="") -> dict:
     return {"big": big, "unit": "", "word": "", "small": small}
@@ -123,6 +139,8 @@ class OverviewData:
         self._ranked: Optional[list] = None
         self._logs: Optional[dict] = None
         self.views: Dict[str, Sheet] = {key: Sheet(key, title, [], []) for key, title in VIEWS}
+        self.stations = Sheet("stations", "Stations along the line", [], [])   # a row a station: the cards
+        self.line_cards: List[dict] = []                                         # the cards over Station by station
         self.drift_note = "The drift watch could not be read"   # which empty an empty Drift watch is
         self.month_trends: List[dict] = []                       # the chart over Month by month
         for name, step in (("laser trim", self._trim), ("final test", self._ft), ("smoothness", self._sm),
@@ -277,6 +295,11 @@ class OverviewData:
         sub-assembly, final test, final inspection, returns -- then the inspections that are not a
         station on it (receiving, material, in-process, unclassified)."""
         logs = self._log_losses()
+        files = self.db.quality_log_files()
+
+        def read_in(station: str) -> bool:               # each station's own log: one read does not vouch for another
+            rec = files.get("returns" if station == "returns" else "inspection")
+            return rec is not None and rec.get("read_at") is not None
         trim = {r["model"]: r["units"] - round((r["final_yield"] or 0) * r["units"] / 100.0)
                 for r in self._ranked_trim() if r.get("final_yield") is not None}
         ft = {m: v["failed"] for m, v in self._ft_units().items()}
@@ -297,13 +320,14 @@ class OverviewData:
             if no_model:
                 said.append(f"{no_model:,} lost on rows that name no model")
             if not d:
-                said.append("nothing in this period" if self._logs_read() else "the log is not read in yet (Settings ▸ Files to read)")
+                said.append("nothing in this period" if read_in(station) else "the log is not read in yet (Settings ▸ Files to read)")
             return [title, checked or None, lost if d else None,
                     (100.0 * lost / checked) if checked else None, top({m: v[0] for m, v in d.items()}),
                     " · ".join(said)]
 
         inspection = "inspection reports"
         u, f = self._trim_u or {}, self._ft_u or {}
+        returns_note = ""
         for station, title in QL.STATIONS:
             if station == "trim":
                 n = u.get("gradeable_units") or 0
@@ -321,17 +345,62 @@ class OverviewData:
                 not_counted = {k: v for k, v in self.db.quality_return_reasons(self.cutoff, None).items()
                                if k is not None and v}
                 if not_counted:
-                    row[5] += " · not counted: " + ", ".join(
-                        f"{v:,} {k}" for k, v in sorted(not_counted.items(), key=lambda kv: (-kv[1], kv[0])))
+                    worst = sorted(not_counted.items(), key=lambda kv: (-kv[1], kv[0]))
+                    row[5] += " · not counted: " + ", ".join(f"{v:,} {k}" for k, v in worst)
+                    returns_note = "not counted: " + ", ".join(f"{v:,} {RETURN_WHY_SHORT.get(k, k)}" for k, v in worst)
                 rows.append(row)
             else:
                 rows.append(from_logs(station, title, inspection))
         rows.append(from_logs(QL.OTHER_INSPECTION, "Other inspections",
                               f"{inspection}: receiving, material, in-process and unclassified — not a station on the line"))
-        self.views["line"] = Sheet("line", "Station by station", cols, rows)
+        self.stations = Sheet("stations", "Stations along the line", cols, rows)
+        by_title = {r[0]: r for r in rows}
+        self.line_cards = []
+        for i, (st, title) in enumerate(QL.STATIONS):
+            row = by_title[title]
+            empty = None
+            if row[2] is None:                           # why a card has nothing: never a zero
+                empty = ("nothing in this period" if st in ("trim", "final_test") or read_in(st)
+                         else "not read in yet (Settings ▸ Files to read)")
+            self.line_cards.append({"key": st, "title": title, "unit": STATION_UNIT[st], "meaning": STATION_MEANING[st],
+                                    "checked": row[1], "lost": row[2], "rate": row[3], "source": row[5], "col": 1 + i,
+                                    "empty": empty, "note": returns_note if st == "returns" else ""})
+        self.views["line"] = self._by_model_along_the_line(logs)
 
-    def _logs_read(self) -> bool:
-        return bool(self.db.quality_log_files())
+    def _by_model_along_the_line(self, logs: dict) -> Sheet:
+        """Every model across the line, as James saw it on 2026-12-16: each cell what the model lost
+        at that station of what was checked there, and its rank there by count lost. Models in the
+        top five at the most stations first. A number in a log the app has no trim or test file of
+        is not listed (the logs also carry housings and other part numbers) -- the cards count it."""
+        per: Dict[str, Dict[str, tuple]] = {}
+        per["trim"] = {r["model"]: (r["units"] - round((r["final_yield"] or 0) * r["units"] / 100.0), r["units"])
+                       for r in self._ranked_trim() if r.get("final_yield") is not None and r["units"]}
+        per["final_test"] = {m: (v["failed"], v["units"]) for m, v in self._ft_units().items() if v["units"]}
+        known = {m for m, _n_files in all_models(self.db)}
+        for st, _title in QL.STATIONS:
+            if st not in per:
+                per[st] = {m: (v[0], None if st == "returns" else v[1])
+                           for m, v in logs.get(st, {}).items() if m in known}
+        rank = {}
+        for st, cells in per.items():
+            order = sorted(((m, lost) for m, (lost, _c) in cells.items() if lost), key=lambda t: (-t[1], t[0]))
+            rank[st] = {m: i + 1 for i, (m, _lost) in enumerate(order)}
+        cols = [Col("Model")] + [Col(title, "loss") for _st, title in QL.STATIONS] + [Col(RANK_TITLE), Col("Note")]
+        rows: List[list] = []
+        for model in set().union(*(set(c) for c in per.values())):
+            cells = [Loss(*per[st][model], rank[st].get(model)) if model in per[st] else None for st, _t in QL.STATIONS]
+            top = [f"#{rank[st][model]} {STATION_WORD[st]}" for st, _t in QL.STATIONS
+                   if rank[st].get(model, RANK_TOP + 1) <= RANK_TOP]
+            rows.append([model, *cells, " · ".join(top) or "not in the top five anywhere",
+                         "hand-trimmed after the laser" if model in HAND_TRIM_MODELS else ""])
+
+        def order(row):
+            cells = row[1:1 + len(QL.STATIONS)]
+            in_house = sum(c.lost for c, (st, _t) in zip(cells, QL.STATIONS) if c is not None and st != "returns")
+            tops = sum(1 for c in cells if c is not None and c.rank is not None and c.rank <= RANK_TOP)
+            return (-tops, -in_house, row[0])
+        rows.sort(key=order)
+        return Sheet("line", "Station by station", cols, rows)
 
     # ---- month by month -----------------------------------------------------------------------
     def _months(self) -> None:

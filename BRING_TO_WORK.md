@@ -1,5 +1,22 @@
 # Taking the app to work — first-day checklist
 
+## ⚡ 2026-12-18 — the screen with every station (pull, then `run_new.bat`)
+
+You were right: the "Where the loss is" screen I showed you on 16 Dec was never built into the
+app. It is now.
+
+1. Close the app, then `git pull`, then `run_new.bat`. The logs you pointed it at stay read in.
+2. **Overview ▸ Station by station** (the second button above the list): seven cards across the
+   top in your order — element plate, element machined, laser trim ⇄ sub-assembly, final test,
+   final inspection, returns — each what was lost of what was checked, and the rate. Below them,
+   every model at every station: lost of checked, the rate and a bar, red for the three models
+   losing the most at that station, and where each model ranks.
+3. **Click a card** to rank the models by that station (worst first); click a heading to do the
+   same by any column. Hover a card for where its number comes from. The period buttons apply.
+4. A card counts every row of its log; the list shows only models the app has trim or test files
+   of — so a card can be more than its column adds up to (housings and other part numbers).
+5. If a card says "not read in yet", that log has not been read: Settings ▸ Files to read.
+
 ## ⚡ 2026-12-17 night — one app in the code too (pull, then `run_new.bat` as before)
 
 You said no coworker ever got the app, and the .exe was the only reason the V6 screens and the
@@ -56,9 +73,9 @@ different places at work". Steps 0-10 of the section below still stand; this com
 4. **Overview:** the list under the four figures switches three ways:
    * **Model by model** — as before, plus each model's losses at element plate, element machined,
      sub-assembly, final inspection and its returns (at the right; scroll on a laptop);
-   * **Station by station** — the line in your order, units checked and lost at each station, and
-     the models losing the most. Laser trim and final test are the app's unit rule (the same as
-     the cards); the rest are the logs, and the last column says where each number comes from;
+   * **Station by station** — the line in your order as seven cards, and every model at every
+     station below them (rebuilt 2026-12-18 as the screen you saw on 16 Dec: see the top of this
+     file). Laser trim and final test are the app's unit rule; the rest are the logs;
    * **Month by month** — trim yield on each laser and all together, and final test, per unit,
      for at least the last 12 months.
 5. **A model's page** has a new tab, **Inspections & returns**: every log row for that model,

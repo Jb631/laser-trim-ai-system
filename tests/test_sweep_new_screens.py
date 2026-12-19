@@ -297,6 +297,23 @@ def test_the_summary_workbook_check_fails_when_numbers_are_written_as_words(tmp_
     assert any("numbers" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))
 
 
+def test_the_summary_workbook_check_fails_when_a_station_cells_numbers_are_swapped(tmp_path):
+    # Station by station writes each cell as lost, checked, rate: written the other way round, the
+    # sheet is not the screen's
+    patch = ("_real = osum._columns\n"
+             "def _swapped(cols):\n"
+             "    out = _real(cols)\n"
+             "    titles = [o[0] for o in out]\n"
+             "    for i, (t, kind, dec, get) in enumerate(out):\n"
+             "        if t.endswith(' lost') and t + ' %' in titles:\n"
+             "            out[i] = (t, kind, dec, lambda v: None if v is None else v.checked)\n"
+             "    return out\n"
+             "osum._columns = _swapped\n")
+    failed = _failed(_run_summary(_scratch(tmp_path), patch))
+    assert any("Station by station is the screen's list" in n for n in failed), failed
+    assert not any("Model by model is the screen's list" in n for n in failed), failed
+
+
 def test_the_summary_workbook_check_fails_when_a_figure_is_left_off_the_summary(tmp_path):
     patch = "osum.FIGURES = osum.FIGURES[:-1]\n"
     assert any("Summary" in n for n in _failed(_run_summary(_scratch(tmp_path), patch)))

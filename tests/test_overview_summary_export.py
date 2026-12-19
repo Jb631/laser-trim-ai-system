@@ -40,10 +40,12 @@ def test_the_workbook_is_the_overviews_four_figures_and_its_three_lists(db, tmp_
     data = OverviewData(db, days=None, now=NOW)
     out = export_overview_summary(data, tmp_path / "plant.xlsx")
     wb = openpyxl.load_workbook(out)
-    assert wb.sheetnames == ["Summary"] + [title for _k, title in VIEWS]
+    assert wb.sheetnames == ["Summary", "Model by model", "Stations along the line", "Station by station",
+                             "Month by month", "Drift watch"]
 
-    for key, title in VIEWS:                      # every list, cell for cell as the screen shows it
-        sheet, ws = data.views[key], wb[title]
+    lists = [(k, t) for k, t in VIEWS if k != "line"] + [("stations", "Stations along the line")]
+    for key, title in lists:                      # every list, cell for cell as the screen shows it
+        sheet, ws = (data.stations if key == "stations" else data.views[key]), wb[title]
         got = _rows(ws)
         assert got[0] == [c.title for c in sheet.cols]
         assert len(got) - 1 == len(sheet.rows) > (-1 if key == "drift" else 0)   # no trained watch here:
@@ -57,6 +59,25 @@ def test_the_workbook_is_the_overviews_four_figures_and_its_three_lists(db, tmp_
     for key in ("trim", "ft", "sm", "money"):     # each figure with the words under it on the screen
         tile = data.tiles[key]
         assert f"{tile['big']}{tile['unit']}" in text and tile["small"] in text
+
+
+def test_station_by_station_writes_each_cell_as_three_numbers(db, tmp_path):
+    """On screen a cell reads "530 of 600 · 88%"; in Excel it is what was lost, what was checked and
+    the rate, as numbers, so the sheet can be added up and sorted."""
+    from laser_trim_analyzer.export.overview_summary import export_overview_summary
+    from laser_trim_analyzer.gui.qt.overview_data import OverviewData
+    from test_overview_line import _seed_logs
+
+    _seed_logs(db, tmp_path)
+    data = OverviewData(db, days=None, now=NOW)
+    got = _rows(openpyxl.load_workbook(export_overview_summary(data, tmp_path / "plant.xlsx"))["Station by station"])
+    assert got[0][:7] == ["Model", "Element plate lost", "Element plate checked", "Element plate lost %",
+                          "Element machined lost", "Element machined checked", "Element machined lost %"]
+    assert got[0][-5:] == ["Returns lost", "Returns checked", "Returns lost %", "Where it ranks (by count lost)", "Note"]
+    rows = {r[0]: r for r in got[1:]}
+    assert rows["6607"][1:4] == [530, 600, pytest.approx(100 * 530 / 600)]
+    assert rows["7953"][4:7] == [None, None, None]                      # nothing at element machined: blank, not 0
+    assert [r[0] for r in got[1:]] == [r[0] for r in data.views["line"].rows]
 
 
 def test_numbers_stay_numbers_so_excel_can_add_them(db, tmp_path):
@@ -85,8 +106,9 @@ def test_a_part_that_could_not_be_worked_out_is_named_never_an_empty_sheet(db, t
     wb = openpyxl.load_workbook(export_overview_summary(data, tmp_path / "plant.xlsx"))
     summary = "\n".join(" ".join("" if v is None else str(v) for v in r) for r in _rows(wb["Summary"]))
     assert "Could not be worked out" in summary and "the logs table could not be read" in summary
-    line = " ".join(str(v) for r in _rows(wb["Station by station"]) for v in r if v is not None)
-    assert "could not be worked out" in line and "the logs table could not be read" in line
+    for title in ("Station by station", "Stations along the line"):
+        line = " ".join(str(v) for r in _rows(wb[title]) for v in r if v is not None)
+        assert "could not be worked out" in line and "the logs table could not be read" in line
 
 
 def test_text_that_looks_like_a_formula_stays_text(tmp_path):
@@ -105,7 +127,8 @@ def test_text_that_looks_like_a_formula_stays_text(tmp_path):
              "months": Sheet("months", "Month by month", [Col("Month")], [["2026-05"]]),
              "drift": Sheet("drift", "Drift watch", [Col("Model")], [["=1+1"]])}
     tile = {"big": "1.0", "unit": "%", "word": "final yield", "small": evil}
-    data = SimpleNamespace(views=views, span=evil, failed={"smoothness": evil}, drift_note=evil,
+    stations = Sheet("stations", "Stations along the line", [Col("Station"), Col("Counted from")], [["Returns", evil]])
+    data = SimpleNamespace(views=views, stations=stations, span=evil, failed={"smoothness": evil}, drift_note=evil,
                            tiles={k: dict(tile) for k in ("trim", "ft", "sm", "money")})
     out = export_overview_summary(data, tmp_path / "plant.xlsx")
 
