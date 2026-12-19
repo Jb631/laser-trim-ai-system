@@ -163,8 +163,11 @@ class Selection:
 
     def question(self) -> str:
         """The confirmation, every number named."""
-        lines = [f"Read {len(self.files):,} laser files again and re-grade {len(self.final_test_ids):,} "
-                 f"final tests?", ""]
+        files, tests = len(self.files), len(self.final_test_ids)
+        asks = ([f"read {files:,} laser file{'' if files == 1 else 's'} again"] if files else []) \
+            + ([f"re-grade {tests:,} final test{'' if tests == 1 else 's'}"] if tests else [])
+        ask = " and ".join(asks)
+        lines = [ask[:1].upper() + ask[1:] + "?", ""]
         for reason in REASONS:
             n = self.count(reason)
             if n:

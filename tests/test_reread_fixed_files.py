@@ -261,6 +261,15 @@ def test_a_final_test_stored_fail_that_an_allowed_offset_passes_is_regraded(db, 
     assert len(rr.select(db)) == 0
 
 
+def test_the_question_names_only_what_there_is_to_do():
+    files = [rr.Candidate(i, f"f{i}.xls", None, "9999", (rr.NO_READING,)) for i in range(1, 1301)]
+    both = rr.Selection(files=files, final_test_ids=[1]).question()
+    assert both.startswith("Read 1,300 laser files again and re-grade 1 final test?")
+    assert "1,300  laser 1 files with no cut and no read voltage" in both and "rows past" not in both
+    assert rr.Selection(final_test_ids=[1, 2]).question().startswith("Re-grade 2 final tests?")
+    assert rr.Selection(files=files[:1]).question().startswith("Read 1 laser file again?")
+
+
 def test_an_empty_list_of_final_tests_is_nothing_never_everything(db, tmp_path):
     """`only_ids=[]` reaching "no filter" would re-grade every final test in the database."""
     from laser_trim_analyzer.core.ft_regrade import regrade_final_tests

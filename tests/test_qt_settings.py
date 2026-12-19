@@ -339,7 +339,7 @@ def test_the_re_read_counts_first_asks_with_every_number_and_says_what_came_of_i
     assert _settle(qapp, lambda: "1 file read again" in page.db_status.text()), page.db_status.text()
     assert "1 that failed now passes" in page.db_status.text() and "2 final tests re-graded" in page.db_status.text()
     question = asked[0][1]
-    assert "Read 1 laser files again and re-grade 2 final tests?" in question
+    assert question.startswith("Read 1 laser file again and re-grade 2 final tests?")
     assert "rows past the sheet's own point count" in question and "Stop is safe" in question
     assert seen["db"] is win.db and seen["chosen"] is selection and seen["told"] is True
     assert seen["lit"] is True and seen["busy"] == "A re-read of stored files"
