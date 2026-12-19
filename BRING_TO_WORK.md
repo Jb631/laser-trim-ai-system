@@ -1,5 +1,34 @@
 # Taking the app to work — first-day checklist
 
+## ⚡ 2026-12-18 night — three grading fixes, and one button to apply them to what is stored (pull, then one run)
+
+You asked whether a file saved with the wrong offset is graded as a fail. It is not — the app
+finds its own best offset on every track and never uses the file's. But checking that against
+every stored track found three real errors. They are fixed in the code; **the rows already in
+your database do not move until their files are read again**, which is step 2.
+
+1. Close the app, then `git pull`, then `run_new.bat`.
+2. **Settings ▸ Database ▸ Read again what the fixes change…** It looks through the stored
+   files (about a minute), then asks, with the numbers. On the 11 Dec database:
+   - 2,956 laser 1 (LTS) files with no cut and no read voltage, stored as failed trims — they
+     become untrimmed units (8340-1, 8340, 8415-1, 8340-3 are most of them);
+   - 3,435 laser 2 and 3 files with rows past the sheet's own point count (8762, 7281, 8492,
+     8555, 8824…) — 626 tracks fail only on those rows;
+   - 98 laser tracks and 79 final tests stored as failed that an allowed offset passes.
+   Say yes on the plant network (off it, nothing can be reached and nothing changes). It is the
+   same reading the Process page does, about an hour for the lot; **Stop is safe** — what is
+   written stays written, and pressing the button again carries on with what is left.
+3. The line it ends with says what moved: how many that failed now pass, how many are now
+   recorded as not trimmed, how many read the same verdict, how many could not be reached. Files
+   that read the same verdict are expected (on 8232-1 the row past the count is the ungraded end
+   stop: the verdict stays, the stored sweep loses one point).
+4. Laser pass rates move on the models above, and 8492's files stop reading as suspect. Nothing
+   at final test moves except the 79.
+5. **Three questions are yours** — TRACKER, "Decisions that are yours": a counted last point that
+   lies past the unit's set length (G9b), a limit row whose two limits are the same number (G14:
+   7965 on laser 2 has failed every unit since 2013 on one such row), and a graded point with no
+   reading (G16). None of the three is changed.
+
 ## ⚡ 2026-12-18 — the screen with every station (pull, then `run_new.bat`)
 
 You were right: the "Where the loss is" screen I showed you on 16 Dec was never built into the

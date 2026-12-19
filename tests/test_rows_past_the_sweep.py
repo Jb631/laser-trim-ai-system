@@ -96,12 +96,21 @@ def _workbook(tmp_path, **final):
     `before` (a dict) overrides the first sheet's own arguments."""
     from openpyxl import Workbook
     before = final.pop("before", {})
+    name_of_file = final.pop("filename", "9999_7_TEST DATA_1-2-2026_9-00 AM.xlsx")
     wb = Workbook()
     ws0 = wb.active
     ws0.title = "SEC1 TRK1 0"
     _sweep_sheet(ws0, **before)
     _sweep_sheet(wb.create_sheet("SEC1 TRK1 1 TRM1"), **final)
-    path = tmp_path / "9999_7_TEST DATA_1-2-2026_9-00 AM.xlsx"
+    # The setup the machine was run with. Its number of linearity positions is the length plus
+    # one at this step, so it carries a fraction; the sheets' own #ofLinPoints is its whole part.
+    setup = wb.create_sheet("Track Parameters")
+    for row, (name, value) in enumerate([("Track Parameters", "SEC1-TRK1"), ("Length Theoretical", _LENGTH),
+                                         ("Starting Position", -_LENGTH / 2),
+                                         ("# of Lin Positions", (final.get("count") or _COUNT) + 0.235)], start=1):
+        setup.cell(row=row, column=1, value=name)
+        setup.cell(row=row, column=2, value=value)
+    path = tmp_path / name_of_file
     wb.save(path)
     return path
 

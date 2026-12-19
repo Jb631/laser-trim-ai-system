@@ -5190,6 +5190,7 @@ class DatabaseManager(MigrationsMixin, SpecsMixin, FtMatchingMixin, MaintenanceM
         self,
         only_legacy: bool = True,
         limit: Optional[int] = None,
+        only_ids: Optional[Sequence[int]] = None,
     ) -> List[Dict[str, Any]]:
         """Rows for `core.ft_regrade.regrade_final_tests`, most useful first.
 
@@ -5219,10 +5220,15 @@ class DatabaseManager(MigrationsMixin, SpecsMixin, FtMatchingMixin, MaintenanceM
 
         Plain dicts, detached from the session: the re-grade parses files on
         worker threads and must not hold ORM instances across them.
+
+        `only_ids` (2026-12-18) narrows the rows to those final tests -- `core.reread` hands in
+        the ones an allowed offset passes. An EMPTY list selects nothing, never everything.
         """
         from laser_trim_analyzer.database.models import (
             FinalTestResult as DBFinalTestResult,
         )
+        if only_ids is not None and not list(only_ids):
+            return []
         with self.session() as session:
             query = session.query(
                 DBFinalTestResult.id,
@@ -5236,14 +5242,22 @@ class DatabaseManager(MigrationsMixin, SpecsMixin, FtMatchingMixin, MaintenanceM
             )
             if only_legacy:
                 query = query.filter(DBFinalTestResult.graded_window_source.is_(None))
+            wanted = None if only_ids is None else {int(i) for i in only_ids}
             # 0 = FAIL, 1 = everything else (PASS and NULL/not-graded).
             fail_first = case(
                 (DBFinalTestResult.linearity_pass.is_(False), 0), else_=1)
             query = query.order_by(fail_first,
                                    DBFinalTestResult.file_date.desc(),
                                    DBFinalTestResult.id)
-            if limit:
+            if wanted is not None and len(wanted) <= 500:
+                query = query.filter(DBFinalTestResult.id.in_(wanted))
+            if limit and wanted is None:
                 query = query.limit(int(limit))
+            # A long id list is filtered here, not in SQL (SQLite caps the variables of one
+            # statement); the order above is kept either way.
+            rows = [row for row in query.all() if wanted is None or row.id in wanted]
+            if limit and wanted is not None:
+                rows = rows[:int(limit)]
             return [{
                 "id": row.id,
                 "filename": row.filename,
@@ -5253,7 +5267,7 @@ class DatabaseManager(MigrationsMixin, SpecsMixin, FtMatchingMixin, MaintenanceM
                 "serial": row.serial,
                 "linearity_pass": row.linearity_pass,
                 "graded_window_source": row.graded_window_source,
-            } for row in query.all()]
+            } for row in rows]
 
     def _write_final_test_regrade(
         self,

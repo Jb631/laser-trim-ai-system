@@ -312,6 +312,74 @@ def test_a_failure_reading_the_logs_keeps_the_folders_report(win, qapp, tmp_path
     assert said.splitlines()[-1] == "The quality logs could not be read — OSError: invented: the database is locked", said
 
 
+def test_the_re_read_counts_first_asks_with_every_number_and_says_what_came_of_it(win, page, qapp, monkeypatch):
+    """Settings > Read again what the fixes change (2026-12-18). The selection and the run are
+    core/reread's and have their own tests; this is the button: nothing to do is said and asks
+    nothing, a selection is put to the user in words, and the run's own summary is what is shown."""
+    from laser_trim_analyzer.core import reread as rr
+    asked, seen = [], {}
+    monkeypatch.setattr(page, "confirm", lambda *a: asked.append(a) or True)
+    monkeypatch.setattr(rr, "select", lambda db, **k: rr.Selection())
+    page.show_section("database")
+    page.reread_fixed()
+    assert _settle(qapp, lambda: page.db_status.text() == "No stored file is one the grading fixes change.")
+    assert not asked
+
+    selection = rr.Selection(files=[rr.Candidate(1, "9999_1_TEST DATA_1-2-2026_9-00 AM.xls", None, "9999",
+                                                 (rr.PAST_COUNT,))], final_test_ids=[4, 5])
+    monkeypatch.setattr(rr, "select", lambda db, **k: selection)
+
+    def fake(db, config, chosen, *, progress=None, cancel=None):
+        seen.update(db=db, chosen=chosen, lit=page.reread_stop.isEnabled(), busy=win.busy())
+        progress("Reading again 1 of 1…")
+        return rr.RereadReport(selected=1, read=1, now_pass=1, final_tests_selected=2, final_tests_regraded=2)
+    monkeypatch.setattr(rr, "reread", fake)
+    monkeypatch.setattr(win, "data_changed", lambda: seen.setdefault("told", True))
+    page.reread_fixed()
+    assert _settle(qapp, lambda: "1 file read again" in page.db_status.text()), page.db_status.text()
+    assert "1 that failed now passes" in page.db_status.text() and "2 final tests re-graded" in page.db_status.text()
+    question = asked[0][1]
+    assert "Read 1 laser files again and re-grade 2 final tests?" in question
+    assert "rows past the sheet's own point count" in question and "Stop is safe" in question
+    assert seen["db"] is win.db and seen["chosen"] is selection and seen["told"] is True
+    assert seen["lit"] is True and seen["busy"] == "A re-read of stored files"
+    assert not page.reread_stop.isEnabled() and page._reread_cancel is None and win.busy() is None
+
+
+def test_a_re_read_the_user_declines_changes_nothing(win, page, qapp, monkeypatch):
+    from laser_trim_analyzer.core import reread as rr
+    monkeypatch.setattr(page, "confirm", lambda *a: False)
+    monkeypatch.setattr(rr, "select", lambda db, **k: rr.Selection(final_test_ids=[9]))
+    monkeypatch.setattr(rr, "reread", lambda *a, **k: pytest.fail("declined: nothing may run"))
+    page.show_section("database")
+    page.reread_fixed()
+    assert _settle(qapp, lambda: page.db_status.text() == "Nothing was changed.")
+    assert not page.reread_stop.isEnabled()
+
+
+def test_stop_reaches_a_re_read_in_flight(win, page, qapp, monkeypatch):
+    from laser_trim_analyzer.core import reread as rr
+    started, let_go = threading.Event(), threading.Event()
+    monkeypatch.setattr(page, "confirm", lambda *a: True)
+    monkeypatch.setattr(rr, "select", lambda db, **k: rr.Selection(final_test_ids=[9]))
+
+    def slow(db, config, chosen, *, progress=None, cancel=None):
+        started.set()
+        let_go.wait(10)
+        return rr.RereadReport(final_tests_selected=1, stopped=cancel.is_set())
+    monkeypatch.setattr(rr, "reread", slow)
+    monkeypatch.setattr(win, "data_changed", lambda: None)
+    page.show_section("database")
+    page.reread_fixed()
+    assert _settle(qapp, started.is_set)
+    assert page.reread_stop.isEnabled()
+    page.stop_reread()
+    assert page._reread_cancel.is_set() and "Stopping" in page.db_status.text()
+    let_go.set()
+    assert _settle(qapp, lambda: page.db_status.text().startswith("Stopped early"))
+    assert not page.reread_stop.isEnabled()
+
+
 def test_a_regrade_refused_at_the_last_moment_leaves_no_stop_button_lit(win, page, qapp, monkeypatch):
     page.show_section("database")
     cancel = threading.Event()

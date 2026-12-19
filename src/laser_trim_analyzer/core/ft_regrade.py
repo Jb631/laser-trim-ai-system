@@ -489,6 +489,7 @@ def regrade_final_tests(
     apply: bool = False,
     limit: Optional[int] = None,
     batch_size: int = REGRADE_BATCH,
+    only_ids: Optional[Sequence[int]] = None,
 ) -> RegradeReport:
     """Re-parse and re-grade stored final tests through `grade_ft_track`.
 
@@ -514,6 +515,8 @@ def regrade_final_tests(
         apply: False (default) computes every verdict and writes NOTHING —
             the dry run the script prints its table from.
         limit: cap the number of rows examined (dry-run sampling).
+        only_ids: only these final tests (an empty list is nothing, never everything) --
+            `core.reread` hands in the stored FAILs an allowed offset passes.
         batch_size: how many rows are parsed and then written together. This
             is the memory bound of the run as well as the transaction size:
             each pending row holds its parsed sweeps until it is written.
@@ -536,7 +539,10 @@ def regrade_final_tests(
     from laser_trim_analyzer.core.ingest_run import (
         INGEST_SWITCH_INTERVAL, EtaEstimator, format_clock, format_rate)
 
-    rows = db.get_final_tests_for_regrade(only_legacy=only_legacy, limit=limit)
+    if only_ids is None:
+        rows = db.get_final_tests_for_regrade(only_legacy=only_legacy, limit=limit)
+    else:
+        rows = db.get_final_tests_for_regrade(only_legacy=only_legacy, limit=limit, only_ids=only_ids)
     report = RegradeReport(applied=apply)
     total = len(rows)
     started = time.monotonic()

@@ -4046,6 +4046,224 @@ def check_initial_trim_value_on_database(raw) -> None:
               col_misread == 0, f"misread={col_misread} of {col_rows}")
 
 
+def check_reread_fixtures() -> None:
+    """Settings > Read again what the fixes change, through the real pipeline into a throwaway
+    database (--only reread): three invented workbooks are stored the way the code BEFORE
+    2026-12-18 stored them (a laser 2 sweep with a row past its point count, graded; a laser 1
+    no-cut file with no read voltage, a failed trim; a plain file), then `core.reread` must pick
+    exactly the first two, read them again, and leave nothing selected.
+
+    Falsify before trusting (2026-12-18, each made to FAIL): `rows_past_count` returning 0 --
+    "selects exactly the two affected files" FAILs; `rows_in_sweep` returning every row (the
+    parser fix undone) -- "ends at its count" and "nothing is left selected" FAIL; the no-read
+    reroute undone in the parser -- "is now an untrimmed unit" FAILs; `reread` skipping the
+    ingest -- "read both" FAILs.
+    """
+    import shutil
+    import tempfile
+    from laser_trim_analyzer.core import reread as rr
+    from laser_trim_analyzer.core import trim_passes as _tp
+    from laser_trim_analyzer.core.ingest_run import run_folder
+    from laser_trim_analyzer.core.parser import ExcelParser
+    from laser_trim_analyzer.database import manager as _mgr
+    import laser_trim_analyzer.database as _dbpkg
+
+    # The invented workbooks are the tests' own builders: one definition of what such a file is.
+    try:
+        sys.path.insert(0, str(REPO / "tests"))
+        from test_no_cut_template import _make_workbook as laser1_workbook
+        from test_rows_past_the_sweep import OFF_THE_END, _COUNT, _workbook as laser2_workbook
+    except Exception as exc:  # noqa: BLE001 - a missing builder is a FAIL by name, never a skip
+        check("re-read: the invented workbooks can be built", False, f"{type(exc).__name__}: {exc}")
+        return
+    finally:
+        if str(REPO / "tests") in sys.path:
+            sys.path.remove(str(REPO / "tests"))
+
+    saved = (_mgr._db_manager, getattr(_dbpkg, "_db_manager", None))
+    old_rows, old_blank = _tp.rows_in_sweep, ExcelParser.__dict__["_lin_error_has_no_read_voltage"]
+    tmp = Path(tempfile.mkdtemp(prefix="reread_sweep_"))
+    try:
+        folder = tmp / "laser"
+        folder.mkdir()
+        past = laser2_workbook(folder, past=[OFF_THE_END])
+        plain = laser2_workbook(folder, filename="9999_8_TEST DATA_1-2-2026_9-30 AM.xlsx")
+        blank = folder / "7777_5_TA_Test Data_1-2-2026_10-00 AM.xlsx"
+        laser1_workbook(blank, lin_error="no_reading")
+        db = _mgr.DatabaseManager(tmp / "reread.db")
+        _mgr._db_manager = db
+        _dbpkg._db_manager = db
+
+        def stored(name):
+            with db.session() as session:
+                return session.execute(sqlalchemy_text(
+                    "SELECT a.overall_status, t.linearity_pass, json_array_length(t.position_data) "
+                    "FROM track_results t JOIN analysis_results a ON a.id = t.analysis_id "
+                    "WHERE a.filename = :f"), {"f": name}).fetchone()
+
+        _tp.rows_in_sweep = lambda df, n_rows: n_rows                       # the code before the fixes
+        ExcelParser._lin_error_has_no_read_voltage = staticmethod(lambda df: False)
+        try:
+            first = run_folder(str(folder), db=db, config=None)
+        finally:
+            _tp.rows_in_sweep = old_rows
+            ExcelParser._lin_error_has_no_read_voltage = old_blank
+        was_past, was_blank = stored(past.name), stored(blank.name)
+        check("re-read: the three files are stored the old way first",
+              first.ok and was_past is not None and was_blank is not None
+              and tuple(was_past)[1:] == (0, _COUNT + 1) and was_blank[0] == "FAIL",
+              f"ok={first.ok} past={tuple(was_past or ())} blank={tuple(was_blank or ())}")
+
+        selection = rr.select(db)
+        got = {c.filename: c.reasons for c in selection.files}
+        check("re-read: selects exactly the two affected files, each with its reason",
+              got == {past.name: (rr.PAST_COUNT,), blank.name: (rr.NO_READING,)}
+              and selection.final_test_ids == [],
+              f"{got}")
+        check("re-read: selecting writes nothing",
+              tuple(stored(past.name)) == tuple(was_past) and tuple(stored(blank.name)) == tuple(was_blank))
+
+        report = rr.reread(db, None, selection)
+        check("re-read: read both, reached both, and said so",
+              report.ok and (report.selected, report.read, report.unreachable) == (2, 2, 0)
+              and "2 files read again" in report.summary(),
+              report.summary())
+        now_past, now_blank = stored(past.name), stored(blank.name)
+        check("re-read: the laser 2 sweep ends at its count and the unit passes",
+              now_past[1] == 1 and now_past[2] == _COUNT,
+              f"{tuple(now_past)}")
+        check("re-read: the laser 1 file with no read voltage is now an untrimmed unit",
+              now_blank[0] == "UNTRIMMED" and now_blank[1] is None, f"{tuple(now_blank)}")
+        check("re-read: the summary's counts are what moved",
+              (report.now_pass, report.now_untrimmed, report.now_fail, report.unchanged) == (1, 1, 0, 0),
+              f"pass={report.now_pass} untrimmed={report.now_untrimmed} fail={report.now_fail} "
+              f"same={report.unchanged}")
+        left = rr.select(db)
+        check("re-read: nothing is left selected afterwards", len(left) == 0,
+              f"{[(c.filename, c.reasons) for c in left.files]}")
+        with db.session() as session:
+            n = session.execute(sqlalchemy_text("SELECT COUNT(*) FROM analysis_results")).scalar()
+        check("re-read: every file was updated in place, none stored twice", n == 3, f"{n} rows")
+
+        # Put the laser 2 row back as it was stored (one point more than its count) and take its
+        # workbook away: selected again, and out of reach.
+        past.unlink()
+        with db.session() as session:
+            session.execute(sqlalchemy_text(
+                "UPDATE track_results SET position_data = json_insert(position_data, '$[#]', 99.0) "
+                "WHERE analysis_id = (SELECT id FROM analysis_results WHERE filename = :f)"), {"f": past.name})
+            session.commit()
+        gone = rr.reread(db, None, rr.select(db))
+        check("re-read: a file that cannot be reached is counted and named, and its row is left alone",
+              gone.ok and gone.unreachable == 1 and gone.read == 0 and past.name in gone.unreachable_names
+              and "could not be reached" in gone.summary() and stored(past.name)[2] == _COUNT + 1,
+              gone.summary())
+    finally:
+        _mgr._db_manager, _dbpkg._db_manager = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_reread_on_database(db, raw) -> None:
+    """`core.reread.select` on the copy of the work database (--only reread-db): it writes nothing,
+    every file it picks carries the stored evidence its reason claims, and a file whose workbook
+    cannot be reached is counted and left alone.
+
+    Falsify before trusting (2026-12-18): let PAST_COUNT select laser 1 files (drop the system
+    test) -- "is a laser 2 or 3 file" FAILs; let NO_READING select on theory alone -- "error is
+    0 - theory" FAILs; make `reread` write a verdict for an unreachable file -- the last FAILs.
+    """
+    import json as _json
+    from laser_trim_analyzer.core import reread as rr
+
+    def fingerprint():
+        return tuple(raw.execute(
+            "SELECT (SELECT COUNT(*) FROM analysis_results), (SELECT COUNT(*) FROM track_results), "
+            "(SELECT SUM(linearity_pass = 1) FROM track_results), (SELECT SUM(linearity_pass = 0) FROM track_results), "
+            "(SELECT SUM(linearity_pass = 0) FROM final_test_results), "
+            "(SELECT MAX(timestamp) FROM analysis_results)").fetchone())
+
+    before = fingerprint()
+    selection = rr.select(db)
+    check("re-read (database): selecting changes nothing", fingerprint() == before)
+    counts = {r: selection.count(r) for r in rr.REASONS}
+    print(f"INFO | re-read (database): {len(selection.files):,} laser files "
+          f"({', '.join(f'{k} {v:,}' for k, v in counts.items())}), "
+          f"{len(selection.final_test_ids):,} final tests")
+    if not len(selection):
+        warn("re-read (database): nothing is selected on this copy",
+             "every stored file already reads as the fixed code reads it -- nothing further to check")
+        return
+
+    def rows(ids, sql):
+        out = []
+        for start in range(0, len(ids), 500):
+            marks = ",".join(str(int(i)) for i in ids[start:start + 500])
+            out += raw.execute(sql.format(marks)).fetchall()
+        return out
+
+    past = [c.analysis_id for c in selection.files if rr.PAST_COUNT in c.reasons]
+    wrong = [r for r in rows(past, "SELECT id, system FROM analysis_results WHERE id IN ({})")
+             if str(r[1]).rsplit(".", 1)[-1] not in ("A", "C")]
+    check("re-read (database): every file picked for rows past its count is a laser 2 or 3 file",
+          not wrong, f"{len(past):,} picked, {len(wrong)} on another laser")
+    more = rows(past, "SELECT a.id, MAX(COALESCE(NULLIF(json_array_length(t.position_data), 0), "
+                      "json_array_length(t.untrimmed_positions))), s.parameters, s.track2_parameters "
+                      "FROM analysis_results a JOIN track_results t ON t.analysis_id = a.id "
+                      "JOIN trim_setup s ON s.analysis_id = a.id WHERE a.id IN ({}) GROUP BY a.id")
+    def setup_counts(r):
+        out = []
+        for blob in (r[2], r[3]):
+            try:
+                v = (_json.loads(blob) or {}).get("num_of_lin_positions") if blob else None
+            except ValueError:
+                v = None
+            if v is not None:
+                out.append(v)
+        return out
+    unsupported = [r[0] for r in more if not any(rr.rows_past_count(r[1], v) for v in setup_counts(r))]
+    check("re-read (database): each holds 1-8 points more than its stored setup's point count",
+          len(more) == len(past) and not unsupported,
+          f"{len(more):,} of {len(past):,} have a stored setup; {len(unsupported)} do not hold more points "
+          f"than it (e.g. ids {unsupported[:5]})")
+
+    blank = [c.analysis_id for c in selection.files if rr.NO_READING in c.reasons]
+    bad = []
+    for aid, system, errors, theory in rows(blank, "SELECT a.id, a.system, t.error_data, t.theory_data FROM "
+                                                   "analysis_results a JOIN track_results t ON t.analysis_id = a.id "
+                                                   "WHERE a.id IN ({})"):
+        e, t = _json.loads(errors or "null"), _json.loads(theory or "null")
+        if str(system).rsplit(".", 1)[-1] != "B" or not e or not t or any(
+                a is not None and b is not None and abs(a + b) > 1e-9 for a, b in zip(e, t)):
+            bad.append(aid)
+    check("re-read (database): every file picked for no read voltage is laser 1 and its error is 0 - theory",
+          not bad, f"{len(blank):,} picked, {len(bad)} that are not (e.g. ids {bad[:5]})")
+
+    fit = [c.analysis_id for c in selection.files if rr.BETTER_FIT in c.reasons]
+    none_failing = [r[0] for r in rows(fit, "SELECT a.id, SUM(t.linearity_pass = 0) FROM analysis_results a JOIN "
+                                            "track_results t ON t.analysis_id = a.id WHERE a.id IN ({}) GROUP BY a.id")
+                    if not r[1]]
+    check("re-read (database): every file picked for a better fit holds a track stored as failed",
+          not none_failing, f"{len(fit):,} picked, {len(none_failing)} with no failed track")
+    ft_pass = rows(selection.final_test_ids, "SELECT id FROM final_test_results WHERE linearity_pass <> 0 AND id IN ({})")
+    check("re-read (database): every final test picked is stored as failed", not ft_pass,
+          f"{len(selection.final_test_ids):,} picked, {len(ft_pass)} stored as passing")
+
+    # A file that cannot be reached: counted, named, its row untouched. Only files that really are
+    # out of reach are handed over, so on the work network this re-reads nothing.
+    out_of_reach = [c for c in selection.files if rr._source(c) is None][:25]
+    if not out_of_reach:
+        warn("re-read (database): every selected workbook can be reached from here",
+             "the unreachable-file check needs a machine off the plant share")
+        return
+    ids = [c.analysis_id for c in out_of_reach]
+    was = rr._verdicts(db, ids)
+    report = rr.reread(db, None, rr.Selection(files=out_of_reach))
+    check("re-read (database): files that cannot be reached are counted, and nothing of them is written",
+          report.ok and report.unreachable == len(out_of_reach) and report.read == 0
+          and rr._verdicts(db, ids) == was and fingerprint() == before,
+          f"{report.unreachable} of {len(out_of_reach)} unreachable, {report.read} read; {report.summary()}")
+
+
 def check_track2_setup_fixtures() -> None:
     """Through the real pipeline, into a throwaway database (--only track2-setup):
     a two-track DLTS fixture's TRK2 track is judged against Track 2's OWN resistance
@@ -6051,6 +6269,10 @@ def main() -> int:
         check_initial_trim_value_fixtures()
     with _guard("initial trim value: on the database"):
         check_initial_trim_value_on_database(raw)
+    with _guard("re-read: fixtures"):
+        check_reread_fixtures()
+    with _guard("re-read: on the database"):
+        check_reread_on_database(db, raw)
     with _guard("track 2 setup: fixtures"):
         check_track2_setup_fixtures()
     with _guard("track 2 setup: on the database"):
@@ -6658,6 +6880,7 @@ STANDALONE = {"glosses": check_usability_glosses,
                                           check_increment_volts_corpus()),
               "initial-trim-value": check_initial_trim_value_fixtures,
               "track2-setup": check_track2_setup_fixtures,
+              "reread": check_reread_fixtures,
               "write-batch": check_write_batch_fixtures,
               "worker-outcomes": check_worker_outcomes,
               "batched-ingest": check_batched_ingest,
@@ -6674,7 +6897,8 @@ ON_DATABASE = {"new-screens": check_new_screens_on_database,
                "charts-pdf": check_charts_pdf_on_database,
                "month-chart": check_month_chart_on_database,
                "quality-lines": check_quality_lines_on_database,
-               "inactive": check_inactive_models_on_database}
+               "inactive": check_inactive_models_on_database,
+               "reread-db": check_reread_on_database}
 
 
 def _run_on_database(name: str) -> int:

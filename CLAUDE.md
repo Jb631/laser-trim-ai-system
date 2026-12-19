@@ -60,6 +60,7 @@ src/laser_trim_analyzer/
 │   ├── analyzer.py      # Sigma/linearity analysis
 │   ├── unit_track.py    # A unit's chart: grading, loading, the offset sentence
 │   ├── quality_logs.py  # The quality logs (inspection, RMA, turnback, MRB)
+│   ├── reread.py        # Re-read the stored files a parse or grading fix changes
 │   └── models.py        # Data models
 ├── database/
 │   ├── manager.py       # Database operations
@@ -171,6 +172,17 @@ green once). New features get a sweep entry in the same commit.
   was made (the blank template: measured == theory). 1,182 tracks were stored as flawless linearity
   PASSes that way (1,180 laser 1, 2 laser 2, none laser 3). They take the UNTRIMMED path, and carry
   no laser pass.
+  The same file by another route (2026-12-18): the read-voltage column BLANK and the sheet's error
+  = 0 - theory. 2,956 more were stored as failed trims; `_lin_error_has_no_read_voltage` routes
+  them the same way.
+- **A row past the sheet's own point count is not a sweep point** (laser 2 and 3, 2026-12-18).
+  The sheet states `#ofLinPoints`; the machine sometimes writes 1-6 rows after them (off the end
+  of the element, or the end stop) and they carry limits. `trim_passes.rows_in_sweep` drops up to
+  8; more than that is a sheet at another resolution and is left alone. The sheet's LAST COUNTED
+  point is a different matter and is still graded (TRACKER G9b, James's ruling).
+- **A parse or grading fix changes nothing already stored.** Say so, and give the re-read:
+  `core/reread` (Settings ▸ Read again what the fixes change) picks the affected files out of the
+  stored numbers and runs them through the ingest. Extend it when a fix changes what a file reads as.
 - **A record that failed processing is not a measurement.** ERROR rows carry the analyser's `999.999`
   marker; `core/model_stats.failed_processing_statuses()` is the ONE definition — filter with it
   before averaging anything.

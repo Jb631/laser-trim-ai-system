@@ -86,6 +86,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.host = host
         self.told.connect(self._tell, Qt.QueuedConnection)
         self._regrade_cancel: Optional[threading.Event] = None
+        self._reread_cancel: Optional[threading.Event] = None
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(28, 22, 28, 22)
         lay.setSpacing(10)
@@ -704,6 +705,9 @@ class SettingsPage(QtWidgets.QWidget):
         grid.setColumnStretch(1, 1)
         self.regrade_stop = _button("Stop", self.stop_regrade)
         self.regrade_stop.setEnabled(False)
+        self.reread_stop = _button("Stop", self.stop_reread)
+        self.reread_stop.setEnabled(False)
+        stops = {self.regrade: self.regrade_stop, self.reread_fixed: self.reread_stop}
         for i, (text, fn, what) in enumerate((
                 ("Offer skipped files again…", self.reset_skipped,
                  "Every file skipped on an earlier run is read on the next Process new files."),
@@ -718,10 +722,14 @@ class SettingsPage(QtWidgets.QWidget):
                 ("Re-grade final tests…", self.regrade,
                  "Final tests graded before the window fix, read again from the plant share. Stop is safe: "
                  "what is written stays written."),
+                ("Read again what the fixes change…", self.reread_fixed,
+                 "Files stored before the December 2026 grading fixes that those fixes change: laser 1 files "
+                 "with no cut and no read voltage, laser 2 and 3 files with rows past the sheet's point count, "
+                 "and failures an allowed offset passes. Read again from the plant share. Stop is safe."),
         )):
-            if fn == self.regrade:                       # the one run that can be stopped: Stop beside it
+            if fn in stops:                              # a run that can be stopped: its Stop beside it
                 pair = QtWidgets.QWidget()
-                pair.setLayout(_row(_button(text, fn), self.regrade_stop))
+                pair.setLayout(_row(_button(text, fn), stops[fn]))
                 pair.layout().setContentsMargins(0, 0, 0, 0)
                 grid.addWidget(pair, i, 0, Qt.AlignLeft)
             else:
@@ -907,6 +915,52 @@ class SettingsPage(QtWidgets.QWidget):
                 self._regrade_cancel = None                # another job started between the count and the yes
                 self.regrade_stop.setEnabled(False)
         self._count_then(self.host.db.count_legacy_ft_verdicts, ask, "Re-grade final tests", go)
+
+    def reread_fixed(self) -> None:
+        """The stored files the grading fixes of 2026-12-18 change, read again (core/reread)."""
+        from laser_trim_analyzer.core import reread as rr
+        busy = self.host.busy()
+        if busy:
+            self.db_status.setText(f"{busy} is still running — let it finish first: both work on the same database.")
+            return
+        db, config = self.host.db, self.host.config
+        chosen: dict = {}
+
+        def count():
+            chosen["selection"] = rr.select(db)
+            return chosen["selection"]
+
+        def ask(selection):
+            if not len(selection):
+                self.db_status.setText("No stored file is one the grading fixes change.")
+                return None
+            return selection.question()
+
+        def go():
+            cancel = threading.Event()
+            self._reread_cancel = cancel
+            self.reread_stop.setEnabled(True)
+
+            def progress(line):
+                self.told.emit(self.db_status, line)
+
+            def finish(_r, err):
+                self._reread_cancel = None
+                self.reread_stop.setEnabled(False)
+                if err is None:
+                    self.host.data_changed()
+            if not self.run(self.db_status, lambda: rr.reread(db, config, chosen["selection"], progress=progress,
+                                                              cancel=cancel).summary(),
+                            job="A re-read of stored files", cancel=cancel, then=finish):
+                self._reread_cancel = None                 # another job started between the count and the yes
+                self.reread_stop.setEnabled(False)
+        self._count_then(count, ask, "Read again what the fixes change", go)
+        self.db_status.setText("Looking through the stored files… this takes about a minute.")   # not "Counting…"
+
+    def stop_reread(self) -> None:
+        if self._reread_cancel is not None:
+            self._reread_cancel.set()
+            self.db_status.setText("Stopping after the files in hand…")
 
     def stop_regrade(self) -> None:
         if self._regrade_cancel is not None:
