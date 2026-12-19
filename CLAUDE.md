@@ -175,11 +175,16 @@ green once). New features get a sweep entry in the same commit.
   The same file by another route (2026-12-18): the read-voltage column BLANK and the sheet's error
   = 0 - theory. 2,956 more were stored as failed trims; `_lin_error_has_no_read_voltage` routes
   them the same way.
-- **A row past the sheet's own point count is not a sweep point** (laser 2 and 3, 2026-12-18).
-  The sheet states `#ofLinPoints`; the machine sometimes writes 1-6 rows after them (off the end
-  of the element, or the end stop) and they carry limits. `trim_passes.rows_in_sweep` drops up to
-  8; more than that is a sheet at another resolution and is left alone. The sheet's LAST COUNTED
-  point is a different matter and is still graded (TRACKER G9b, James's ruling).
+- **A point past the unit's angle is not a sweep point — and nothing else is dropped** (laser 2
+  and 3; James, 2026-12-18: "i would only drop points that are past the angle or 10v"). On those
+  sheets the theory column is the angle in volts, so a last row whose theory is above the sheet's
+  own `test volts` (B13) lies past the end of the angle; such rows carry limits and units failed
+  on them. `trim_passes.rows_in_angle` drops them (up to 8, beyond 0.0001 V at 10 V — a last
+  point that reads 10.0000 is the END of the angle and stays). It does NOT matter whether the
+  sheet's `#ofLinPoints` counts the row: the first version of this fix cut at that count, which
+  dropped real points inside the angle (7281) and kept counted points past it (8863). A row
+  inside the angle is graded whatever it holds, until James rules otherwise (TRACKER G9c:
+  7065-1's last row reads 0 V).
 - **A parse or grading fix changes nothing already stored.** Say so, and give the re-read:
   `core/reread` (Settings ▸ Read again what the fixes change) picks the affected files out of the
   stored numbers and runs them through the ingest. Extend it when a fix changes what a file reads as.

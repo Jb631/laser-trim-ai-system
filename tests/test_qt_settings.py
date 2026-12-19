@@ -326,7 +326,7 @@ def test_the_re_read_counts_first_asks_with_every_number_and_says_what_came_of_i
     assert not asked
 
     selection = rr.Selection(files=[rr.Candidate(1, "9999_1_TEST DATA_1-2-2026_9-00 AM.xls", None, "9999",
-                                                 (rr.PAST_COUNT,))], final_test_ids=[4, 5])
+                                                 (rr.PAST_ANGLE,))], final_test_ids=[4, 5])
     monkeypatch.setattr(rr, "select", lambda db, **k: selection)
 
     def fake(db, config, chosen, *, progress=None, cancel=None):
@@ -340,7 +340,7 @@ def test_the_re_read_counts_first_asks_with_every_number_and_says_what_came_of_i
     assert "1 that failed now passes" in page.db_status.text() and "2 final tests re-graded" in page.db_status.text()
     question = asked[0][1]
     assert question.startswith("Read 1 laser file again and re-grade 2 final tests?")
-    assert "rows past the sheet's own point count" in question and "Stop is safe" in question
+    assert "points past the unit's angle" in question and "Stop is safe" in question
     assert seen["db"] is win.db and seen["chosen"] is selection and seen["told"] is True
     assert seen["lit"] is True and seen["busy"] == "A re-read of stored files"
     assert not page.reread_stop.isEnabled() and page._reread_cancel is None and win.busy() is None

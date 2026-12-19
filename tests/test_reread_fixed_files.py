@@ -4,7 +4,8 @@ Three fixes of 2026-12-18 change what a file is READ as, so nothing already stor
 the file is read again:
 
   * a laser 1 (LTS) file with no cut and no read voltage is an untrimmed unit, not a failed trim;
-  * a laser 2/3 row past the sheet's own point count is not a sweep point;
+  * a laser 2/3 point past the unit's angle (a theory above the test voltage) is not a sweep
+    point -- James, 2026-12-18: "i would only drop points that are past the angle or 10v";
   * the best offset (and angle, where the model allows one) is always found.
 
 `core/reread` picks those files out of the STORED data, and only those, and hands them to the
@@ -35,18 +36,29 @@ FT_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "final_test"
 # the three tests on stored numbers
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("stored, setup, expected", [
-    (43, 41.235, 2),        # two rows past the count
-    (42, 41, 1),
-    (49, 41.9, 8),
-    (41, 41.235, 0),        # ends at its count
-    (50, 41.235, 0),        # nine past: a different sweep, not the end of one (the parser leaves it)
-    (211, 41.235, 0),
-    (30, 41.235, 0),        # shorter than its count
-    (43, None, 0), (43, "n/a", 0), (43, 0, 0), (43, float("nan"), 0), (None, 41.235, 0),
+_STORED = [0.0, 2.5, 5.0, 7.5, 10.0]
+
+
+@pytest.mark.parametrize("theory, test_volts, expected", [
+    (_STORED + [10.06, 10.12], 10.0, 2),         # two points past the test voltage
+    (_STORED[:-1] + [10.04], 10.0, 1),           # the last counted point is the one past it
+    (_STORED + [10.06] * 8, 10.0, 8),
+    (_STORED, 10.0, 0),                          # ends at the test voltage
+    (_STORED + [10.00003], 10.0, 0),             # rounding at the end of the angle
+    (_STORED + [10.06] * 9, 10.0, 0),            # nine: the parser leaves such a sheet alone, so does this
+    (_STORED[:-1], 10.0, 0),                     # stops short of the end
+    (_STORED + [10.06], None, 0), (_STORED + [10.06], 0, 0), (_STORED + [10.06], float("nan"), 0),
+    (_STORED + [10.06], 10.06, 0),               # no test voltage on the sheet: the largest theory was stored
+    (None, 10.0, 0), ([], 10.0, 0),
 ])
-def test_rows_past_the_stored_point_count(stored, setup, expected):
-    assert rr.rows_past_count(stored, setup) == expected
+def test_points_past_the_stored_test_voltage(theory, test_volts, expected):
+    assert rr.rows_past_angle(theory, test_volts) == expected
+
+
+def test_the_stored_rule_is_the_parsers_own():
+    """One rule: what the selection finds on stored numbers is what the parser drops from a sheet."""
+    theory = _STORED + [10.06, 10.12]
+    assert len(theory) - rr.rows_past_angle(theory, 10.0) == tp.rows_in_angle(theory, 10.0)
 
 
 def test_a_sweep_with_no_read_voltage_is_error_equal_to_minus_theory():
@@ -101,15 +113,15 @@ def _ingest(db, folder, *, incremental=True):
 def _as_the_old_code_stored_them(monkeypatch):
     """Undo the two parse fixes for one ingest, so the database holds what it holds at work."""
     m = pytest.MonkeyPatch()
-    m.setattr(tp, "rows_in_sweep", lambda df, n_rows: n_rows)
+    m.setattr(tp, "rows_in_angle", lambda theory, test_volts: len(theory))
     m.setattr(ExcelParser, "_lin_error_has_no_read_voltage", staticmethod(lambda df: False))
     return m
 
 
 @pytest.fixture
 def stored(db, tmp_path, monkeypatch):
-    """Three laser files stored the old way: one with rows past its count, one with no read
-    voltage, one that is neither."""
+    """Three laser files stored the old way: one with rows past the test voltage, one with no
+    read voltage, one that is neither."""
     folder = tmp_path / "laser"
     folder.mkdir()
     past = laser2_workbook(folder, past=[OFF_THE_END, OFF_THE_END], before={"past": [OFF_THE_END, OFF_THE_END]})
@@ -147,8 +159,8 @@ def test_the_fixture_really_is_stored_the_old_way(db, stored):
 def test_the_selection_is_the_affected_files_and_says_why(db, stored):
     sel = rr.select(db)
     by_name = {c.filename: c.reasons for c in sel.files}
-    assert by_name == {stored["past"].name: (rr.PAST_COUNT,), stored["blank"].name: (rr.NO_READING,)}
-    assert sel.count(rr.PAST_COUNT) == 1 and sel.count(rr.NO_READING) == 1 and sel.count(rr.BETTER_FIT) == 0
+    assert by_name == {stored["past"].name: (rr.PAST_ANGLE,), stored["blank"].name: (rr.NO_READING,)}
+    assert sel.count(rr.PAST_ANGLE) == 1 and sel.count(rr.NO_READING) == 1 and sel.count(rr.BETTER_FIT) == 0
     assert sel.final_test_ids == [] and len(sel) == 2
     assert all(c.file_path and Path(c.file_path).exists() for c in sel.files)
 
@@ -160,7 +172,7 @@ def test_a_re_read_stores_what_the_fixed_code_reads_and_leaves_nothing_selected(
 
     past, = _tracks(db, stored["past"].name)
     assert past["n"] == _COUNT and past["n_before"] == _COUNT
-    assert past["linearity_pass"] == 1, "it failed only on the rows past its count"
+    assert past["linearity_pass"] == 1, "it failed only on the rows past its angle"
     blank, = _tracks(db, stored["blank"].name)
     assert blank["overall_status"] == "UNTRIMMED" and blank["linearity_pass"] is None
     assert blank["has_error"] == 0, "an untrimmed unit has no trimmed sweep"
@@ -276,11 +288,66 @@ def test_a_final_test_stored_fail_that_an_allowed_offset_passes_is_regraded(db, 
     assert len(rr.select(db)) == 0
 
 
+def test_a_row_past_the_sheets_count_but_inside_the_angle_is_not_selected(db, tmp_path):
+    """The sheet says 40 points and holds 41, the last at the test voltage: nothing to change, so
+    nothing to read again (the first version of this selection picked such files by the count)."""
+    folder = tmp_path / "laser"
+    folder.mkdir()
+    path = laser2_workbook(folder, count=_COUNT - 1)
+    _ingest(db, folder)
+    assert _tracks(db, path.name)[0]["n"] == _COUNT
+    assert len(rr.select(db)) == 0
+
+
+def test_a_last_counted_point_past_the_angle_is_selected_and_dropped_by_the_re_read(db, tmp_path):
+    """The unit's length is a little short of the sweep, so the sheet's own last counted point has
+    a theory of 10.10 V. Stored the old way it is a sweep point; the re-read drops it."""
+    folder = tmp_path / "laser"
+    folder.mkdir()
+    path = laser2_workbook(folder, length=79.2, before={"length": 79.2})
+    old = _as_the_old_code_stored_them(None)
+    try:
+        _ingest(db, folder)
+    finally:
+        old.undo()
+    assert _tracks(db, path.name)[0]["n"] == _COUNT
+    sel = rr.select(db)
+    assert [(c.filename, c.reasons) for c in sel.files] == [(path.name, (rr.PAST_ANGLE,))]
+    report = rr.reread(db, None, sel)
+    assert report.ok and report.read == 1
+    now, = _tracks(db, path.name)
+    assert now["n"] == _COUNT - 1 and now["n_before"] == _COUNT - 1
+    assert len(rr.select(db)) == 0
+
+
+def test_an_untrimmed_unit_with_points_past_the_angle_is_selected_too(db, tmp_path):
+    """A file with no cut holds only its first sweep; that sweep is what is looked at."""
+    from openpyxl import load_workbook
+    folder = tmp_path / "laser"
+    folder.mkdir()
+    path = laser2_workbook(folder, before={"past": [OFF_THE_END]})
+    wb = load_workbook(path)
+    del wb["SEC1 TRK1 1 TRM1"]                       # no trimmed sheet: an untrimmed unit
+    wb.save(path)
+    old = _as_the_old_code_stored_them(None)
+    try:
+        _ingest(db, folder)
+    finally:
+        old.undo()
+    before, = _tracks(db, path.name)
+    assert before["overall_status"] == "UNTRIMMED" and before["n_before"] == _COUNT + 1
+    sel = rr.select(db)
+    assert [(c.filename, c.reasons) for c in sel.files] == [(path.name, (rr.PAST_ANGLE,))]
+    assert rr.reread(db, None, sel).ok
+    assert _tracks(db, path.name)[0]["n_before"] == _COUNT
+    assert len(rr.select(db)) == 0
+
+
 def test_the_question_names_only_what_there_is_to_do():
     files = [rr.Candidate(i, f"f{i}.xls", None, "9999", (rr.NO_READING,)) for i in range(1, 1301)]
     both = rr.Selection(files=files, final_test_ids=[1]).question()
     assert both.startswith("Read 1,300 laser files again and re-grade 1 final test?")
-    assert "1,300  laser 1 files with no cut and no read voltage" in both and "rows past" not in both
+    assert "1,300  laser 1 files with no cut and no read voltage" in both and "past the" not in both
     assert rr.Selection(final_test_ids=[1, 2]).question().startswith("Re-grade 2 final tests?")
     assert rr.Selection(files=files[:1]).question().startswith("Read 1 laser file again?")
 

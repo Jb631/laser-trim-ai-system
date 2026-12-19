@@ -14,14 +14,22 @@ is not: the app never uses the file's offset, it finds its own. Every stored PAS
 tracks, 120,086 final-test tracks) is reproduced exactly, and all but 176 of the 64,252 stored
 FAILs cannot be passed by ANY offset or angle the rules allow. **Three errors found and fixed in
 the code:** the 176 were a search that could miss a passing offset on models with an angle
-tolerance; laser 2 and 3 rows past the sheet's own point count were graded (626 tracks fail only on
+tolerance; laser 2 and 3 points past the unit's angle were graded (1,283 tracks fail only on
 them); 2,956 laser 1 files with no cut and no read voltage were stored as failed trims. **Nothing
 stored moves until its file is read again — your move at work: Settings ▸ Database ▸ Read again
-what the fixes change…** (6,489 laser files and 79 final tests; BRING_TO_WORK). **Three rulings
-are yours** (G9b, G14, G16 — under "Decisions that are yours"), and one parsing problem is still
-open (G15: final-test limit columns read wrong on eight models). One correction to what I told you
-earlier that evening: about half of the "1,205 tracks failing only on rows past the sweep" fail on
-the sheet's own last counted point, not on a row past it (G9b) — those are NOT changed.
+what the fixes change…** (7,548 laser files and 79 final tests; BRING_TO_WORK).
+
+**Your ruling, later the same night — "i would only drop points that are past the angle or 10v" —
+replaced the second fix.** What I had pushed (`1eb4331`) cut each laser 2/3 sheet at its own point
+count. That was wrong both ways against your rule: it dropped real points INSIDE the angle (7281)
+and it kept counted points PAST the angle (8863, 8074 — the old G9b). The app now drops a point
+only when its theory is above the sheet's test voltage (G9). **Pull again before you run the
+re-read** — a file read with `1eb4331` loses rows that the stored numbers cannot find again (you
+had not run it: it was pushed that evening). G14 and G16 follow from the same ruling: those points
+are inside the angle, so they stay graded as they are; you said you will get copies of those
+models. One thing your rule leaves that I want you to see (G9c): on 7065-1 and 7063-A the sheet's
+169th row reads 0 V where 9.57 V is expected, inside the angle, and all 72 units fail on it. Still
+open and mine: G15 (final-test limit columns read wrong on eight models).
 
 **Latest, 2026-12-17 evening (K8):** one app in the code. The V6 screens and the .exe packaging
 are deleted -- you said no coworker ever got the app, and that was the only reason they stayed.
@@ -172,12 +180,16 @@ laptop's screen resolution and Windows scaling), D8 (which element 8397-2's "Sec
 test) — all in section D. Plus D1 (which 8232-1 limit table is the intended one) and H4 (retire V5). D3 is done
 (2026-12-17).
 
-**New on 2026-12-18** (section G, "Read-voltage check"): **G9b** — should the sheet's last counted
-point be graded when it lies past the unit's own set length (8863, 8074, 8506A/B, 8508-A/C; about
-600 tracks fail only on it)? **G14** — should a limit row whose upper and lower limit are the same
-number be left ungraded (7965 on laser 2: all 1,054 tracks stored FAIL on one 0/0 row, 960 pass
-without it; 7478 at final test, 851 tracks)? **G16** — should a graded point with no reading fail
-the track, as now, or be ungraded (1,434 laser tracks, 421 final-test tracks)?
+**Ruled on 2026-12-18** ("i would only drop points that are past the angle or 10v, ill have to get
+copies of those models"): G9b — a counted point past the angle IS dropped (built, G9). G14 (a limit
+row whose two limits are the same number) and G16 (a graded point with no reading) — those points
+are inside the angle, so nothing is dropped and they fail as now; you are getting copies of those
+models (7965, 7478…) to look at them yourself.
+
+**New from that ruling — G9c:** a row the machine writes after the sheet's own point count, INSIDE
+the angle, stays graded. On 7065-1 and 7063-A (laser 2) that row reads 0 V at a theory of 9.57 V:
+all 72 units are stored FAIL, 18 of them for that row alone (plus one 8585 and one 8614). Is that
+row a reading? (Section G has the numbers; nothing is changed.)
 
 **Still open from 2026-09-20** (none answered yet):
 
@@ -1011,23 +1023,54 @@ every stored track: of 74,857 laser tracks and 120,086 final-test tracks stored 
 reproduced by an allowed offset; of 30,269 + 33,983 stored FAIL, all but 98 + 78 cannot be passed
 by ANY allowed offset or angle (G12). The grading errors found are below.
 
-- [x] **G9 · A row past the sheet's own point count is not a sweep point (laser 2 and 3)
-      (`767edd1`).** The sheet says how many linearity points it holds (`#ofLinPoints`); on some
-      files the machine writes 1-6 more rows after them -- off the end of the element (8492: 4.57 V
-      read at a theory of 10.06 V), or the end stop (8232-1: an ungraded row at exactly half the
-      length). They are dropped: final sweep, the sweep before the cut, every laser pass. More than
-      8 rows past the count is a sheet at another resolution (7029's first sheets: 341 rows under a
-      saved count of 171) and is left alone; no count, no change. In the work database 3,435 files
-      in 31 models hold such rows (8762 1,641, 7281 531, 8492 486, 8555, 8824); **626 tracks FAIL
-      only on them**, and 8492's files read as `suspect` because of them (trimmed sigma 0.429 with
-      the row, 0.0072 without). *What I told you first was half wrong:* about half of the "1,205
-      tracks failing only on rows past the sweep" are not these -- see G9b.
-- [ ] **G9b · The sheet's LAST COUNTED point sits past the unit's set length — YOUR RULING.** On
-      8863, 8074, 8074-1, 8506A/B, 8508-A/C, 7458, 8856, 8075 the last point the sheet counts lies a
-      fraction of a step past the length set for the unit, with a theory above the test voltage
-      (8863: 44 points over 43°, length 42.831°). About 600 tracks fail ONLY on that point (8863
-      177, 8074 173). The machine counts it, grades it and flags it, so the app agrees with the
-      station. Not changed. Question: should a counted point past the unit's own length be graded?
+- [x] **G9 · A point past the unit's angle is not a sweep point, and nothing else is dropped
+      (laser 2 and 3) — James's ruling, 2026-12-18: "i would only drop points that are past the
+      angle or 10v".** On these sheets the theory column is the angle in volts (0 V at its start,
+      the sheet's `test volts`, cell B13, at its end), so a last row whose theory is above the test
+      voltage lies past the end of the unit's angle. The machine writes such rows on many files —
+      the sweep is laid out in whole steps and the unit's length was set a little shorter (8863: 44
+      points over 43°, length 42.831°, the last theory 10.04 V), or it writes rows after its own
+      `#ofLinPoints` (8492: 4.57 V read at a theory of 10.06 V). They carry limits, so they were
+      graded. `trim_passes.rows_in_angle` drops them: final sweep, the sweep before the cut, every
+      laser pass. In the work database **4,863 tracks in 4,513 files and 90 models** hold 1-7 such
+      points, always the last rows (8492 557, 8863 448, 8074 352, 8877 302, 7539-2 267, 7281 253);
+      3,581 of them carried limits; of 2,237 stored FAIL, **1,283 pass without them** (8492 455,
+      8863 177, 8074 173, 8555 60, 8506A 58, 8506B 41, 8508-A 40; 112 in the last 12 months), and
+      8492's files stop reading as `suspect`.
+      - *The tolerance.* A last point up to 0.0001 V over 10 V (ten parts per million of the test
+        voltage — it reads 10.0000 on the sheet) is the END of the angle and stays: 2,189 stored
+        tracks (692 over by less than a billionth, 1,497 by more, nearly all under 0.00004 V —
+        the unit's length within a digit or two of the sweep's). 73 tracks lie between 0.0001 V and 0.001 V over
+        and are dropped. Say so if you want the line elsewhere.
+      - *What it never does.* More than 8 rows over the test voltage is a sheet whose `test volts`
+        is not its own (none stored) and is left alone; a sheet with no `test volts` is left alone
+        (every laser 1 sheet: the app takes its largest theory as the test voltage, so nothing can
+        be past it); the start of the angle needed nothing (one stored track starts 0.00002 V
+        below 0).
+      - *The first version was wrong (`767edd1`, pushed in `1eb4331`).* It cut each sheet at its
+        own `#ofLinPoints`. That dropped rows INSIDE the angle on 2,193 stored tracks (7281: the
+        58th row of a sheet that says 57, at 9.99 V, a good reading with limits) and kept counted
+        points past the angle (the old G9b, 746 tracks failing only there). Nothing in any
+        database was read with it. The frozen parser baseline: 23 entries move, each checked
+        against its sheet — 7063-A and 7065-1 back to what they read before the count rule (their
+        extra row is inside the angle), 8585 141 → 136 points and 8652 335 → 331 (four or five
+        rows over 10 V), 8656's trimmed sweep 31 → 30 (an ungraded last row at 10.07 V), and 18
+        models lose their last 1-4 counted points, all over 10 V (2475-9, 7477, 7539-1, 8071-8,
+        8071-9, 8074-1, 8394-6, 8508-A, 8530, 8736-inner, 8767, 8775, 8828, 8852, 8856-1, 8861,
+        8863, 8871).
+- [x] **G9b · The sheet's LAST COUNTED point past the unit's set length — RULED 2026-12-18: it is
+      past the angle, so it is dropped.** Built as G9 (same rule; 8863 177, 8074 173, 8506A 58,
+      8506B 41, 8508-A 40 pass without it).
+- [ ] **G9c · A row past the sheet's own count but INSIDE the angle stays graded — one thing to
+      look at.** 2,193 tracks in 17 models hold such a row (8762 1,641 and 8232-1 46 with no
+      limits on it; 7281 308, a good reading every time; 8614, 8035-2, 8707, an error of exactly
+      0 — the end stop). **On 7065-1 (41 tracks) and 7063-A (31) the row reads 0.0004 V at a
+      theory of 9.57 V** — the sheet says 168 points and this is the 169th, at +159.65° of a unit
+      that ends at +176.35°. It carries ±0.015 V limits, so all 72 are stored FAIL; 18 fail for
+      that row alone (plus one 8585, whose rows after the count are a straight line the machine
+      filled in, and one 8614). Your rule keeps it, so it is NOT changed. Question: is that row a
+      reading? If not, the narrow rule would be "a row after the sheet's own count is dropped
+      when the machine did not measure it" — I have not built it.
 - [x] **G10 · A laser 1 no-cut file with no read voltage is an untrimmed unit (`0bc1547`).** No
       `Trim N` sheet, the `Lin Error` read-voltage column blank, the sheet's error = 0 - theory (to
       -10 V): stored as a failed trim. 2,956 files in 61 models (8340-1 613, 8340 375, 8415-1 307,
@@ -1042,28 +1085,32 @@ by ANY allowed offset or angle (G12). The grading errors found are below.
       leaves a point out; tracks that already passed keep their stored offset.
 - [x] **G13 · Settings ▸ Read again what the fixes change (this commit).** Nothing stored moves
       until its file is read again, and a full re-process is a night. `core/reread` picks the
-      affected files out of the STORED numbers -- 6,489 laser files (2,956 no read voltage, 3,435
-      rows past the count, 98 a better fit) and 79 final tests on the 11 Dec database, found in
-      about half a minute -- asks, then hands the laser files to the ingest the Process page runs
-      and the final tests to the re-grade. The point count was never stored, but the trim setup
-      was: the whole part of its "# of Lin Positions" equals the sheet's `#ofLinPoints` on 4,780 of
-      4,780 local sheets. Stop is safe and a second run finds only what is left. Its line says
+      affected files out of the STORED numbers -- 7,548 laser files (2,956 no read voltage, 4,513
+      points past the angle, 98 a better fit; 19 for two reasons) and 79 final tests on the 11 Dec
+      database, found in about 40 seconds -- asks, then hands the laser files to the ingest the
+      Process page runs and the final tests to the re-grade. Points past the angle are found with
+      the parser's own rule on the stored theory and the stored test voltage (since the ruling;
+      the first version went by the trim setup's point count). Stop is safe and a second run
+      finds only what is left. Its line says
       what moved (failed → pass, now untrimmed, same verdict; found but could not be read; could
       not be reached). Sweep:
       `--only reread` (fixtures, each check made to fail first) and `reread-db` (the copy).
       **Your move at work: Settings ▸ Database ▸ Read again what the fixes change… (BRING_TO_WORK).**
-      Run end to end on a copy of the 11 Dec database with the 362 selected files that have a copy
-      on the Mac: all 291 no-read files are now untrimmed units, 11 files that failed now pass, 60
-      read the same verdict (8232-1's ungraded end row), no row stored twice, and none of the 362
-      is selected again.
-- [ ] **G14 · Limit rows nothing can meet — YOUR RULING.** A row whose upper and lower limit are
+      Run end to end on a copy of the 11 Dec database with the 551 selected files that have a copy
+      on the Mac (after the ruling): all 291 no-read files are now untrimmed units, 15 files that
+      failed now pass, 245 read the same verdict one to four points shorter (the point dropped was
+      not what failed them, or they passed anyway), no row stored twice (110,674 before and
+      after), and none of the 551 is selected again.
+- [ ] **G14 · Limit rows nothing can meet — RULED 2026-12-18: not dropped (they are inside the
+      angle); James is getting copies of those models.** A row whose upper and lower limit are
       the same number can only be met by an error of exactly that. Laser trim: 1,201 tracks in 6
       models, 1,057 would pass without those rows -- **7965 on laser 2: all 1,054 tracks since
       2013 are stored FAIL, each with one row at -117.9° whose limits are both 0; 960 pass without
       it** (the station's own pass/fail column flags it too). Also 6925 and 6952 (first 6 rows
       0/0), 6871, 7102, 8513-2. Final test: 7478 851 tracks (row 65, the centre, 0/0; 494 stored
       FAIL), 7539-2 38 (row 90, 0.01/0.01, Jan 2025), 7478-T 28, 6871 18, 7478-L, 7534, 8084 --
-      940 tracks in 7 models, 232 would pass without them. Question: should a row whose two limits are equal be left ungraded?
+      940 tracks in 7 models, 232 would pass without them. Nothing is changed: "i would only drop
+      points that are past the angle or 10v". Open only until he has looked at the files.
 - [ ] **G15 · Final-test limit columns read wrong on eight models — 180 files, every one stored
       FAIL.** Looked at the stored limits file by file (2026-12-18); they are four different things:
       - **Hand-made summary workbooks, not station files** — 8275 (58 files `8275_Final-sn…xlsx`),
@@ -1080,11 +1127,12 @@ by ANY allowed offset or angle (G12). The grading errors found are below.
         (Feb-Apr 2017; lower before upper) and 8699 ×35 (Jun-Sep 2016; both limits +0.1, the
         station's own count of failed points is 0).
       - 8706 ×1 (17 Jun 2025): a "log plot" file, not a linearity sheet.
-- [ ] **G16 · A graded point with no reading fails the track — YOUR RULING.** Laser: 1,434 tracks
+- [ ] **G16 · A graded point with no reading fails the track — RULED 2026-12-18: not dropped,
+      it fails as now; James is getting copies of those models.** Laser: 1,434 tracks
       in 15 models fail only for that (8084-2 797, 7458 283, 8531-1 187; none in the last 12
       months). Final test: 421 (7965 356, 8585 39, 8586 20). CLAUDE.md says a blank is ungraded,
-      never 0.0 -- and the app does not make it 0.0, it counts it as a failed point. Question:
-      fail (now), or ungraded?
+      never 0.0 -- and the app does not make it 0.0, it counts it as a failed point. Nothing is
+      changed (the rule drops only 11 such points, on 10 tracks, that are also past the angle).
 - [ ] **G11 · Smaller, same check.** 6607 on laser 1, 2011-2016 only: the first and last rows sit
       off the theory line and ARE graded -- about 1 in 5 of those tracks fails only on them (66 of
       300 sampled); on 6952 / 8762 / 8712 the same rows carry no limits. 8513-2: 19 tracks of Aug
@@ -1710,9 +1758,10 @@ beside it by hand; no special variant and no data-copying machinery. His own dep
 ## Done recently
 
 **2026-12-18:** the grading checked against every stored track (G9-G13): the best offset the rules
-allow is always found, a laser 2/3 row past the sheet's point count is not a sweep point, a laser
+allow is always found, a laser 2/3 point past the unit's angle is not a sweep point (James's
+ruling the same night replaced the first version, which cut at the sheet's point count), a laser
 1 no-cut file with no read voltage is an untrimmed unit, and Settings ▸ Read again what the fixes
-change re-reads the 6,489 stored files those change.
+change re-reads the 7,548 stored files those change.
 
 **2026-12-16:** one rule for yield per unit (K1): the worst-models list, the Model page and the
 Dashboard's unit line read the same units, and say which files they left out.

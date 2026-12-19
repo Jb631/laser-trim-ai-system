@@ -10,7 +10,7 @@ import json
 import logging
 import numbers
 import re
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -164,48 +164,95 @@ def _aligned(df: pd.DataFrame, idx: int, start_row: int, n: int, key: str) -> Li
     return (vals + [None] * n)[:n]
 
 
-# A laser 2 (DLTS) sweep sheet states how many linearity points it holds -- `#ofLinPoints`, among
-# the settings in columns A and B -- and on some files the machine writes a few MORE rows after
-# them: the wiper has run off the end of the element (a theory above the test voltage, a read
-# voltage that has fallen back). They are not sweep points. Measured on all 14,478 counted sheets
-# on the development machine (2026-12-18): 14,275 end at their count; 200 run 1, 2, 3 or 6 rows
-# past it; 3 run 54 or 170 past it -- a sheet swept at one resolution in a file saved at another,
-# where the count is simply not that sheet's. Hence the ceiling: a handful of rows past the count
-# is the end of a sweep, more than that is a different sweep and is left alone.
-MAX_ROWS_PAST_COUNT = 8
+# James, 2026-12-18: "i would only drop points that are past the angle or 10v".
+#
+# On a laser 2 (DLTS) sweep sheet the theory column is the unit's angle in volts: 0 V at its
+# start, the sheet's own `test volts` (B13) at its end. A row whose theory is ABOVE the test
+# voltage therefore lies past the end of the angle -- the unit cannot put that voltage out. The
+# machine writes such rows on many files (the sweep is laid out in whole steps and the unit's
+# length was set a little shorter; or it writes a few rows after its own `#ofLinPoints`), they
+# carry limits, and units failed on them. Measured on the work database of 11 Dec 2026: 4,863
+# laser 2/3 tracks in 90 models hold 1-7 such rows, ALWAYS the last rows of the sweep; of 2,237
+# stored FAIL among them, 1,283 pass without those rows.
+#
+# The first version of this fix cut the sheet at `#ofLinPoints` instead (767edd1). That dropped
+# rows INSIDE the angle on 2,193 stored tracks (7281: the 58th row of a sheet that says 57, at
+# 9.99 V with limits) and kept the last COUNTED point where it lay past the angle (8863). The
+# theory decides, not the count.
+#
+# `PAST_TOLERANCE`: 2,189 stored tracks end a hair over the test voltage -- 692 by less than a
+# billionth of it, 1,497 by more, nearly all under 0.00004 V (the unit's measured length within a
+# digit or two of the sweep's). That last point is the END of the angle, not a point past it. Above that the
+# tracks thin out (73 between 0.0001 V and 0.001 V over) and then the real overshoots begin
+# (4,790 from 0.001 V up). Ten parts per million of the test voltage -- 0.0001 V at 10 V, a
+# theory that reads 10.0000 on the sheet -- is the line.
+# `MAX_ROWS_PAST_ANGLE`: more rows than that over the test voltage is not the end of a sweep, it
+# is a sheet whose `test volts` does not describe its theory; it is left alone (none stored; the
+# most is 7).
+PAST_TOLERANCE = 1e-5
+MAX_ROWS_PAST_ANGLE = 8
 _SETTINGS_ROWS = 40                # the settings block is the top of columns A and B
-_LIN_POINTS_LABEL = "#oflinpoints"
+_TEST_VOLTS_LABEL = "testvolts"
 
 
-def rows_in_sweep(df: pd.DataFrame, n_rows: int) -> int:
-    """How many of a sweep sheet's `n_rows` position rows are sweep points.
+def _positive_number(v: Any) -> Optional[float]:
+    """A finite number above zero, or None. Numeric text counts; a TRUE cell is a flag."""
+    if v is None or isinstance(v, (bool, np.bool_)):
+        return None
+    if isinstance(v, str):
+        v = v.strip()
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and f > 0 and f != float("inf") else None
 
-    The sheet's own `#ofLinPoints` when the sweep runs 1..MAX_ROWS_PAST_COUNT rows past it;
-    otherwise `n_rows` unchanged -- no label (older files, and every laser 1 sheet), a count that
-    is not a whole positive number, a sweep no longer than its count, or more rows past the count
-    than the end of a sweep can explain. Never raises and never guesses: this only ever DROPS
-    rows the sheet itself says are not linearity points.
+
+def sheet_test_volts(df: pd.DataFrame) -> Optional[float]:
+    """The sweep sheet's own `test volts` (label in column A among the settings, value in B).
+
+    None when the sheet does not state one (every laser 1 sheet, and older files) or the cell
+    holds no positive number. Never a guess: the rule below only acts on a voltage the sheet
+    itself names.
     """
     try:
         if df.shape[1] < 2:
-            return n_rows
+            return None
         for r in range(min(_SETTINGS_ROWS, df.shape[0])):
             label = df.iat[r, 0]
-            if not isinstance(label, str):
-                continue
-            if "".join(label.split()).lower() != _LIN_POINTS_LABEL:
-                continue
-            value = df.iat[r, 1]
-            if isinstance(value, str):
-                value = value.strip()
-            count = _whole_count(value)
-            if not count:
-                return n_rows
-            past = n_rows - count
-            return count if 0 < past <= MAX_ROWS_PAST_COUNT else n_rows
+            if isinstance(label, str) and "".join(label.split()).lower() == _TEST_VOLTS_LABEL:
+                return _positive_number(df.iat[r, 1])
     except Exception:  # noqa: BLE001 - a settings block this cannot read claims nothing
-        logger.debug("rows_in_sweep could not read the sheet's point count", exc_info=True)
-    return n_rows
+        logger.debug("sheet_test_volts could not read the sheet's test voltage", exc_info=True)
+    return None
+
+
+def rows_in_angle(theory: Sequence[Any], test_volts: Any) -> int:
+    """How many of a sweep's rows, counted from its first, lie within the unit's angle.
+
+    The last rows whose theory voltage is above `test_volts` (by more than `PAST_TOLERANCE` of
+    it) are past the angle and are not counted. Only the END of the sweep is looked at, and only
+    a row whose own theory says so goes: a blank theory, or an odd value mid-sweep, claims
+    nothing. No positive test voltage, or more than `MAX_ROWS_PAST_ANGLE` rows over it, and the
+    answer is every row. Never raises.
+    """
+    n = len(theory)
+    volts = _positive_number(test_volts)
+    if volts is None:
+        return n
+    limit = volts * (1.0 + PAST_TOLERANCE)
+    kept = n
+    while kept > 0:
+        try:
+            value = theory[kept - 1]
+            past = (value is not None and not isinstance(value, (bool, str))
+                    and float(value) > limit)
+        except (TypeError, ValueError):
+            past = False
+        if not past:
+            break
+        kept -= 1
+    return kept if n - kept <= MAX_ROWS_PAST_ANGLE else n
 
 
 def read_pass(df: pd.DataFrame, system: SystemType, start_row: int) -> Dict[str, Any]:
@@ -222,11 +269,13 @@ def read_pass(df: pd.DataFrame, system: SystemType, start_row: int) -> Dict[str,
     positions = _col(df, cols["position"], start_row)
     n = len(positions)
     if system == SystemType.A:
-        # Rows past the sheet's own point count are not sweep points (see rows_in_sweep). The
-        # frame is cut there, so every column below ends with the sweep and `_aligned`'s
-        # overflow warning -- which is for a column that outruns the positions by surprise --
-        # stays quiet about rows dropped on purpose.
-        kept = rows_in_sweep(df, n)
+        # Rows past the unit's angle are not sweep points (see rows_in_angle). The frame is cut
+        # there, so every column below ends with the angle and `_aligned`'s overflow warning --
+        # which is for a column that outruns the positions by surprise -- stays quiet about rows
+        # dropped on purpose. The settings (test volts) are read BEFORE the cut: on a short
+        # sweep they sit below its last row.
+        theory = (_col(df, cols["theory_volts"], start_row) + [None] * n)[:n]
+        kept = rows_in_angle(theory, sheet_test_volts(df))
         if kept < n:
             df = df.iloc[:start_row + kept]
             positions = positions[:kept]

@@ -1070,7 +1070,8 @@ class ExcelParser:
                 return None
 
             if system_type == SystemType.A:
-                df, positions = self._end_at_the_point_count(df, positions, data_start, file_path, trimmed_sheet)
+                df, positions = self._end_at_the_angle(df, positions, data_start, columns["theory_volts"],
+                                                       file_path, trimmed_sheet)
 
             # Error column may have leading NaN values (no error at those positions)
             # Use allow_nan=True to handle this, then trim to match positions length
@@ -1227,8 +1228,9 @@ class ExcelParser:
                     if untrim_start is not None:
                         untrimmed_positions = self._get_column_data(df_untrim, columns["position"], untrim_start)
                         if system_type == SystemType.A:
-                            df_untrim, untrimmed_positions = self._end_at_the_point_count(
-                                df_untrim, untrimmed_positions, untrim_start, file_path, untrimmed_sheet)
+                            df_untrim, untrimmed_positions = self._end_at_the_angle(
+                                df_untrim, untrimmed_positions, untrim_start, columns["theory_volts"],
+                                file_path, untrimmed_sheet)
                         # Try reading the error column first (without allow_nan
                         # so we get a clean list of real values only)
                         untrimmed_errors = self._get_column_data(df_untrim, columns["error"], untrim_start)
@@ -1912,29 +1914,34 @@ class ExcelParser:
             )
 
     @staticmethod
-    def _end_at_the_point_count(df: pd.DataFrame, positions: List[float], data_start: int,
-                                file_path: Path, sheet: str) -> Tuple[pd.DataFrame, List[float]]:
-        """A laser 2/3 sweep sheet, cut at the sheet's own `#ofLinPoints`.
+    def _end_at_the_angle(df: pd.DataFrame, positions: List[float], data_start: int, theory_col: int,
+                          file_path: Path, sheet: str) -> Tuple[pd.DataFrame, List[float]]:
+        """A laser 2/3 sweep sheet, ended where the unit's angle ends.
 
-        Rows the machine writes after the sweep -- off the end of the element, a theory above the
-        test voltage, a read voltage that has fallen back -- carry limits, so they were graded,
-        and units failed on a point that is not on the element (8492: 4.57 V read at a theory of
-        10.06 V). `trim_passes.rows_in_sweep` is the rule and its evidence. The rows are BLANKED
+        James, 2026-12-18: "i would only drop points that are past the angle or 10v". The last
+        rows whose theory is above the sheet's own test voltage are past the angle; they carry
+        limits, so they were graded, and units failed on a place the unit was never meant to
+        reach (8492: 4.57 V read at a theory of 10.06 V; 8863: the last counted point at
+        10.04 V). `trim_passes.rows_in_angle` is the rule and its evidence. The rows are BLANKED
         in the frame (a copy), not just dropped from the positions, so the error, theory and
-        limit columns read below all end with the sweep -- but only from column C on: columns A
+        limit columns read below all end with the angle -- but only from column C on: columns A
         and B hold the sheet's settings (length B8, test volts B13), which on a short sweep sit
         below its last row and must survive. Returns (df, positions) unchanged when the sheet
-        makes no such claim.
+        states no test voltage or nothing lies past it.
         """
-        kept = _tp.rows_in_sweep(df, len(positions))
-        if kept >= len(positions):
+        n = len(positions)
+        theory: List[Any] = []
+        for r in range(data_start, data_start + n):
+            theory.append(df.iat[r, theory_col] if r < df.shape[0] and theory_col < df.shape[1] else None)
+        kept = _tp.rows_in_angle(theory, _tp.sheet_test_volts(df))
+        if kept >= n:
             return df, positions
         # ONE line at INFO per sheet, so a rebuild log shows how often this happened.
-        # "past the sheet's point count" is a STABLE phrase -- tests and log searches use it.
-        dropped = len(positions) - kept
+        # "past the test voltage" is a STABLE phrase -- tests and log searches use it.
+        dropped = n - kept
         logger.info(
-            "%s [%s]: %d row%s past the sheet's point count (%d) %s not a sweep point — dropped",
-            file_path.name, sheet, dropped, "" if dropped == 1 else "s", kept,
+            "%s [%s]: %d row%s past the test voltage (past the unit's angle) %s not a sweep point — dropped",
+            file_path.name, sheet, dropped, "" if dropped == 1 else "s",
             "is" if dropped == 1 else "are")
         cut = df.astype(object)                  # a copy; object, so a blank fits any column
         cut.iloc[data_start + kept:, 2:] = np.nan

@@ -7,28 +7,39 @@ finds its own best offset on every track and never uses the file's. But checking
 every stored track found three real errors. They are fixed in the code; **the rows already in
 your database do not move until their files are read again**, which is step 2.
 
+**Pull first, even if you pulled on the 18th.** The version pushed earlier that evening
+(`1eb4331`) cut laser 2 and 3 sheets at their own point count. Your ruling — "i would only drop
+points that are past the angle or 10v" — replaced that: it is now the theory voltage that decides,
+nothing else. Do not run step 2 on the earlier version.
+
 1. Close the app, then `git pull`, then `run_new.bat`.
 2. **Settings ▸ Database ▸ Read again what the fixes change…** It looks through the stored
    files (about a minute), then asks, with the numbers. On the 11 Dec database:
    - 2,956 laser 1 (LTS) files with no cut and no read voltage, stored as failed trims — they
      become untrimmed units (8340-1, 8340, 8415-1, 8340-3 are most of them);
-   - 3,435 laser 2 and 3 files with rows past the sheet's own point count (8762, 7281, 8492,
-     8555, 8824…) — 626 tracks fail only on those rows;
+   - 4,513 laser 2 and 3 files with points past the unit's angle — a theory above the sheet's
+     test voltage (8492, 8863, 8074, 8877, 7539-2, 7281…). 1,283 tracks fail only on those
+     points and pass without them (8492 455, 8863 177, 8074 173);
    - 98 laser tracks and 79 final tests stored as failed that an allowed offset passes.
    Say yes on the plant network (off it, nothing can be reached and nothing changes). It is the
-   same reading the Process page does, about an hour for the lot; **Stop is safe** — what is
-   written stays written, and pressing the button again carries on with what is left.
+   same reading the Process page does, a little over an hour for the lot; **Stop is safe** — what
+   is written stays written, and pressing the button again carries on with what is left.
 3. The line it ends with says what moved: how many that failed now pass, how many are now
    recorded as not trimmed, how many read the same verdict, how many could not be reached (off
    the network) and how many were found but could not be read (the log names them; press the
-   button again, and if it no longer counts them, **Retry files that could not be read…**). Files that read the same verdict are expected (on 8232-1 the row past the count is the ungraded end
-   stop: the verdict stays, the stored sweep loses one point).
+   button again, and if it no longer counts them, **Retry files that could not be read…**). Files
+   that read the same verdict are expected: most units did not fail on the point that is dropped,
+   so the verdict stays and the stored sweep is one to four points shorter.
 4. Laser pass rates move on the models above, and 8492's files stop reading as suspect. Nothing
    at final test moves except the 79.
-5. **Three questions are yours** — TRACKER, "Decisions that are yours": a counted last point that
-   lies past the unit's set length (G9b), a limit row whose two limits are the same number (G14:
-   7965 on laser 2 has failed every unit since 2013 on one such row), and a graded point with no
-   reading (G16). None of the three is changed.
+5. **What your ruling settled, and the one thing it leaves** (TRACKER, section G):
+   - a counted last point past the unit's set length is past the angle — dropped (was G9b);
+   - a limit row whose two limits are the same number (G14: 7965 on laser 2 has failed every unit
+     since 2013 on one such row) and a graded point with no reading (G16) are inside the angle —
+     not dropped, they fail as before. You said you would get copies of those models;
+   - **G9c, for you to look at:** 7065-1 and 7063-A on laser 2. The sheet says 168 points; the
+     machine wrote a 169th row, inside the angle, that reads 0 V where 9.57 V is expected. All 72
+     units are stored as failed and stay failed under your rule; 18 fail for that row alone.
 6. **Five files I need a copy of** (G15): the four 8914 final tests of 14-20 April 2026 and the
    7705 final test of 25 November 2026 (the "blue" one, 12:56 PM). The app reads their limits as
    (−tolerance, 0), so every point fails; I cannot see why without the sheets. Copy them into

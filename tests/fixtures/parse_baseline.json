@@ -31,13 +31,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/2475-9/2475-9_49_TEST DATA_11-9-2023_5-31 AM.xls": {
   "model": "2475-9",
-  "n_points": 69,
+  "n_points": 68,
   "n_tracks": 1,
-  "post_sigma": 0.006881,
+  "post_sigma": 0.006705,
   "status": "ok",
   "type": "trim",
-  "untr_n": 69,
-  "untr_sigma": 0.075311
+  "untr_n": 68,
+  "untr_sigma": 0.074525
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/2511/2511_66_TEST DATA_2-18-2025_1-02 PM.xls": {
   "model": "2511",
@@ -241,13 +241,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7063-A/7063-A_18_TEST DATA_2-19-2021_9-34 AM.xls": {
   "model": "7063-A",
-  "n_points": 168,
+  "n_points": 169,
   "n_tracks": 1,
-  "post_sigma": 0.020938,
+  "post_sigma": 0.737359,
   "status": "ok",
   "type": "trim",
-  "untr_n": 168,
-  "untr_sigma": 0.04533
+  "untr_n": 169,
+  "untr_sigma": 0.735406
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7063-B/7063-B_277_TEST DATA_1-24-2020_10-00 AM.xls": {
   "model": "7063-B",
@@ -271,13 +271,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7065-1/7065-1_102_TEST DATA_5-4-2021_1-09 PM.xls": {
   "model": "7065-1",
-  "n_points": 168,
+  "n_points": 169,
   "n_tracks": 1,
-  "post_sigma": 0.012107,
+  "post_sigma": 0.736326,
   "status": "ok",
   "type": "trim",
-  "untr_n": 168,
-  "untr_sigma": 0.048906
+  "untr_n": 169,
+  "untr_sigma": 0.742812
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7102/7102_59_TEST DATA_6-24-2024_1-34 PM.xls": {
   "model": "7102",
@@ -411,13 +411,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7477/7477_26_TEST DATA_3-12-2025_9-07 AM.xls": {
   "model": "7477",
-  "n_points": 57,
+  "n_points": 56,
   "n_tracks": 1,
-  "post_sigma": 0.019173,
+  "post_sigma": 0.017496,
   "status": "ok",
   "type": "trim",
-  "untr_n": 57,
-  "untr_sigma": 0.04811
+  "untr_n": 56,
+  "untr_sigma": 0.046776
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7478/7478_88_TEST DATA_6-9-2019_11-14 AM.xls": {
   "model": "7478",
@@ -511,13 +511,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7539-1/7539-1_13_TEST DATA_5-17-2024_5-58 PM.xls": {
   "model": "7539-1",
-  "n_points": 181,
+  "n_points": 179,
   "n_tracks": 1,
-  "post_sigma": 0.01492,
+  "post_sigma": 0.007378,
   "status": "ok",
   "type": "trim",
-  "untr_n": 181,
-  "untr_sigma": 0.01638
+  "untr_n": 179,
+  "untr_sigma": 0.008866
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/7539-2/7539-2_45_TEST DATA_3-2-2026_5-43 AM.xls": {
   "model": "7539-2",
@@ -821,33 +821,33 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8071-8/8071-8_66A_TEST DATA_2-2-2026_8-08 AM.xls": {
   "model": "8071-8",
-  "n_points": 352,
+  "n_points": 351,
   "n_tracks": 1,
-  "post_sigma": 0.003225,
+  "post_sigma": 0.003229,
   "status": "ok",
   "type": "trim",
-  "untr_n": 352,
-  "untr_sigma": 0.028703
+  "untr_n": 351,
+  "untr_sigma": 0.02866
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8071-9/8071-9_31A_TEST DATA_10-27-2023_5-48 AM.xls": {
   "model": "8071-9",
-  "n_points": 352,
+  "n_points": 351,
   "n_tracks": 1,
-  "post_sigma": 0.003685,
+  "post_sigma": 0.003663,
   "status": "ok",
   "type": "trim",
-  "untr_n": 352,
-  "untr_sigma": 0.002833
+  "untr_n": 351,
+  "untr_sigma": 0.002792
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8074-1/8074-1_4A_TEST DATA_12-8-2025_5-40 AM.xls": {
   "model": "8074-1",
-  "n_points": 131,
+  "n_points": 130,
   "n_tracks": 1,
-  "post_sigma": 0.007182,
+  "post_sigma": 0.002926,
   "status": "ok",
   "type": "trim",
-  "untr_n": 131,
-  "untr_sigma": 0.078922
+  "untr_n": 130,
+  "untr_sigma": 0.07908
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8074/8074_18_TEST DATA_6-24-2023_7-56 AM.xls": {
   "model": "8074",
@@ -1151,13 +1151,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8394-6/8394-6_1 INNER_TEST DATA_6-21-2025_6-01 AM.xls": {
   "model": "8394-6",
-  "n_points": 354,
+  "n_points": 353,
   "n_tracks": 1,
-  "post_sigma": 0.001866,
+  "post_sigma": 0.00183,
   "status": "ok",
   "type": "trim",
-  "untr_n": 354,
-  "untr_sigma": 0.066015
+  "untr_n": 353,
+  "untr_sigma": 0.066067
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8394-8/8394-8_2 PRIMARY_TEST DATA_6-8-2022_9-02 AM.xls": {
   "model": "8394-8",
@@ -1351,13 +1351,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8508-A/8508-A_30_TEST DATA_3-16-2026_12-35 PM.xls": {
   "model": "8508-A",
-  "n_points": 61,
+  "n_points": 60,
   "n_tracks": 1,
-  "post_sigma": 0.010062,
+  "post_sigma": 0.008837,
   "status": "ok",
   "type": "trim",
-  "untr_n": 61,
-  "untr_sigma": 0.028043
+  "untr_n": 60,
+  "untr_sigma": 0.028274
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8508-B/8508-B_30_TEST DATA_3-16-2026_12-55 PM.xls": {
   "model": "8508-B",
@@ -1391,13 +1391,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8530/8530_112A_TEST DATA_8-24-2023_10-33 AM.xls": {
   "model": "8530",
-  "n_points": 352,
+  "n_points": 351,
   "n_tracks": 1,
-  "post_sigma": 0.002727,
+  "post_sigma": 0.002715,
   "status": "ok",
   "type": "trim",
-  "untr_n": 352,
-  "untr_sigma": 0.016845
+  "untr_n": 351,
+  "untr_sigma": 0.016868
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8531-1/8531-1_4_TEST DATA_6-24-2021_9-02 AM.xls": {
   "model": "8531-1",
@@ -1501,13 +1501,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8585/8585_1_TEST DATA_7-10-2019_6-04 AM.xls": {
   "model": "8585",
-  "n_points": 135,
+  "n_points": 136,
   "n_tracks": 1,
-  "post_sigma": 0.010557,
+  "post_sigma": 0.030576,
   "status": "ok",
   "type": "trim",
-  "untr_n": 135,
-  "untr_sigma": 0.010557
+  "untr_n": 136,
+  "untr_sigma": 0.030576
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8601/8601_69_TEST DATA_1-12-2018_6-20 AM.xls": {
   "model": "8601",
@@ -1566,17 +1566,17 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8652/8652_245_TEST DATA_8-30-2016_9-00 AM.xls": {
   "model": "8652",
-  "n_points": 334,
+  "n_points": 331,
   "n_tracks": 1,
-  "post_sigma": 0.025827,
+  "post_sigma": 0.025734,
   "status": "ok",
   "type": "trim",
-  "untr_n": 334,
-  "untr_sigma": 0.025827
+  "untr_n": 331,
+  "untr_sigma": 0.025734
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8656/8656_92_TEST DATA_4-1-2015_11-57 AM.xls": {
   "model": "8656",
-  "n_points": 31,
+  "n_points": 30,
   "n_tracks": 1,
   "post_sigma": 0.013604,
   "status": "ok",
@@ -1811,13 +1811,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8736-inner/8736-inner_2R_TEST DATA_8-27-2022_10-21 AM.xls": {
   "model": "8736-inner",
-  "n_points": 347,
+  "n_points": 346,
   "n_tracks": 1,
-  "post_sigma": 0.008639,
+  "post_sigma": 0.008637,
   "status": "ok",
   "type": "trim",
-  "untr_n": 347,
-  "untr_sigma": 0.060465
+  "untr_n": 346,
+  "untr_sigma": 0.060462
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8736-outer/8736-outer_2P_TEST DATA_8-27-2022_10-46 AM.xls": {
   "model": "8736-outer",
@@ -2031,13 +2031,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8767/8767_22_TEST DATA_5-28-2020_3-03 PM.xls": {
   "model": "8767",
-  "n_points": 100,
+  "n_points": 99,
   "n_tracks": 1,
-  "post_sigma": 0.009183,
+  "post_sigma": 0.006687,
   "status": "ok",
   "type": "trim",
-  "untr_n": 100,
-  "untr_sigma": 0.052912
+  "untr_n": 99,
+  "untr_sigma": 0.053137
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8769/8769_59_TEST DATA_3-7-2023_10-40 AM.xls": {
   "model": "8769",
@@ -2091,13 +2091,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8775/8775_13-INNER_TEST DATA_10-11-2021_8-03 AM.xls": {
   "model": "8775",
-  "n_points": 354,
+  "n_points": 353,
   "n_tracks": 1,
-  "post_sigma": 0.008365,
+  "post_sigma": 0.008376,
   "status": "ok",
   "type": "trim",
-  "untr_n": 354,
-  "untr_sigma": 0.136974
+  "untr_n": 353,
+  "untr_sigma": 0.137153
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8778/8778_101 PRIMARY_TEST DATA_6-11-2022_1-33 PM.xls": {
   "model": "8778",
@@ -2281,13 +2281,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8828/8828_60_TEST DATA_9-27-2022_8-26 AM.xls": {
   "model": "8828",
-  "n_points": 157,
+  "n_points": 156,
   "n_tracks": 1,
-  "post_sigma": 0.006194,
+  "post_sigma": 0.006169,
   "status": "ok",
   "type": "trim",
-  "untr_n": 157,
-  "untr_sigma": 0.102251
+  "untr_n": 156,
+  "untr_sigma": 0.102545
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8834/8834_463A_TEST DATA_7-14-2025_8-11 AM.xls": {
   "model": "8834",
@@ -2341,23 +2341,23 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8852/8852_53_TEST DATA_11-27-2024_3-05 PM.xls": {
   "model": "8852",
-  "n_points": 81,
+  "n_points": 78,
   "n_tracks": 1,
-  "post_sigma": 0.047382,
+  "post_sigma": 0.017188,
   "status": "ok",
   "type": "trim",
-  "untr_n": 81,
-  "untr_sigma": 0.060245
+  "untr_n": 78,
+  "untr_sigma": 0.029925
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8856-1/8856-1_50F-E_TEST DATA_8-22-2024_5-22 AM.xls": {
   "model": "8856-1",
-  "n_points": 39,
+  "n_points": 38,
   "n_tracks": 1,
-  "post_sigma": 0.05563,
+  "post_sigma": 0.045031,
   "status": "ok",
   "type": "trim",
-  "untr_n": 39,
-  "untr_sigma": 0.082632
+  "untr_n": 38,
+  "untr_sigma": 0.075699
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8856/8856_56D-E_TEST DATA_8-22-2024_4-05 PM.xls": {
   "model": "8856",
@@ -2371,23 +2371,23 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8861/8861_1_TEST DATA_11-7-2024_12-43 PM.xls": {
   "model": "8861",
-  "n_points": 151,
+  "n_points": 150,
   "n_tracks": 1,
-  "post_sigma": 0.008632,
+  "post_sigma": 0.007969,
   "status": "ok",
   "type": "trim",
-  "untr_n": 151,
-  "untr_sigma": 0.020729
+  "untr_n": 150,
+  "untr_sigma": 0.020613
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8863/8863_85A_TEST DATA_4-9-2026_4-23 PM.xls": {
   "model": "8863",
-  "n_points": 44,
+  "n_points": 43,
   "n_tracks": 1,
-  "post_sigma": 0.036696,
+  "post_sigma": 0.028638,
   "status": "ok",
   "type": "trim",
-  "untr_n": 44,
-  "untr_sigma": 0.034888
+  "untr_n": 43,
+  "untr_sigma": 0.030702
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8867-01_Every deg/8867-01_Every deg_17_TEST DATA_5-20-2025_2-31 PM.xls": {
   "model": "8867-01",
@@ -2441,13 +2441,13 @@
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8871/8871_7_TEST DATA_4-11-2025_6-09 AM.xls": {
   "model": "8871",
-  "n_points": 183,
+  "n_points": 179,
   "n_tracks": 1,
-  "post_sigma": 0.027686,
+  "post_sigma": 0.018727,
   "status": "ok",
   "type": "trim",
-  "untr_n": 183,
-  "untr_sigma": 0.024989
+  "untr_n": 179,
+  "untr_sigma": 0.01459
  },
  "Work Files/Sample_Base_2026-04-10/DLTS/8874/8874_26_TEST DATA_3-17-2026_6-28 AM.xls": {
   "model": "8874",

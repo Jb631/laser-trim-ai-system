@@ -4048,16 +4048,22 @@ def check_initial_trim_value_on_database(raw) -> None:
 
 def check_reread_fixtures() -> None:
     """Settings > Read again what the fixes change, through the real pipeline into a throwaway
-    database (--only reread): three invented workbooks are stored the way the code BEFORE
-    2026-12-18 stored them (a laser 2 sweep with a row past its point count, graded; a laser 1
-    no-cut file with no read voltage, a failed trim; a plain file), then `core.reread` must pick
-    exactly the first two, read them again, and leave nothing selected.
+    database (--only reread): four invented workbooks are stored the way the code BEFORE
+    2026-12-18 stored them (a laser 2 sweep with a row past the test voltage, graded; a laser 1
+    no-cut file with no read voltage, a failed trim; a plain file; a laser 2 sweep with a row
+    past its sheet's point count but INSIDE the angle), then `core.reread` must pick exactly the
+    first two, read them again, and leave nothing selected. The fourth is James's ruling of
+    2026-12-18 ("i would only drop points that are past the angle or 10v"): the first version of
+    the fix cut at the sheet's count and would have dropped its last point.
 
-    Falsify before trusting (2026-12-18, each made to FAIL): `rows_past_count` returning 0 --
-    "selects exactly the two affected files" FAILs; `rows_in_sweep` returning every row (the
-    parser fix undone) -- "ends at its count" and "nothing is left selected" FAIL; the no-read
-    reroute undone in the parser -- "is now an untrimmed unit" FAILs; `reread` skipping the
-    ingest -- "read both" FAILs.
+    Falsify before trusting (2026-12-18, each made to FAIL in a fresh copy): `rows_past_angle`
+    returning 0, or `rows_in_angle` returning every row (the parser fix undone) -- "selects
+    exactly the two affected files" and "ends with its angle" FAIL (5 FAILs each); the rule
+    dropping the point AT the test voltage as well -- "a point past the sheet's count but inside
+    the angle is kept" FAILs; the selection picking by anything but the angle (every long sweep)
+    -- "nothing is left selected afterwards" FAILs. From the first version, still true: the
+    no-read reroute undone in the parser -- "is now an untrimmed unit" FAILs; `reread` skipping
+    the ingest -- "read both" FAILs.
     """
     import shutil
     import tempfile
@@ -4081,13 +4087,15 @@ def check_reread_fixtures() -> None:
             sys.path.remove(str(REPO / "tests"))
 
     saved = (_mgr._db_manager, getattr(_dbpkg, "_db_manager", None))
-    old_rows, old_blank = _tp.rows_in_sweep, ExcelParser.__dict__["_lin_error_has_no_read_voltage"]
+    old_rows, old_blank = _tp.rows_in_angle, ExcelParser.__dict__["_lin_error_has_no_read_voltage"]
     tmp = Path(tempfile.mkdtemp(prefix="reread_sweep_"))
     try:
         folder = tmp / "laser"
         folder.mkdir()
         past = laser2_workbook(folder, past=[OFF_THE_END])
         plain = laser2_workbook(folder, filename="9999_8_TEST DATA_1-2-2026_9-30 AM.xlsx")
+        # The sheet says one point fewer than it holds; its last point is the end of the angle.
+        inside = laser2_workbook(folder, count=_COUNT - 1, filename="9999_9_TEST DATA_1-2-2026_9-45 AM.xlsx")
         blank = folder / "7777_5_TA_Test Data_1-2-2026_10-00 AM.xlsx"
         laser1_workbook(blank, lin_error="no_reading")
         db = _mgr.DatabaseManager(tmp / "reread.db")
@@ -4101,15 +4109,15 @@ def check_reread_fixtures() -> None:
                     "FROM track_results t JOIN analysis_results a ON a.id = t.analysis_id "
                     "WHERE a.filename = :f"), {"f": name}).fetchone()
 
-        _tp.rows_in_sweep = lambda df, n_rows: n_rows                       # the code before the fixes
+        _tp.rows_in_angle = lambda theory, test_volts: len(theory)          # the code before the fixes
         ExcelParser._lin_error_has_no_read_voltage = staticmethod(lambda df: False)
         try:
             first = run_folder(str(folder), db=db, config=None)
         finally:
-            _tp.rows_in_sweep = old_rows
+            _tp.rows_in_angle = old_rows
             ExcelParser._lin_error_has_no_read_voltage = old_blank
         was_past, was_blank = stored(past.name), stored(blank.name)
-        check("re-read: the three files are stored the old way first",
+        check("re-read: the files are stored the old way first",
               first.ok and was_past is not None and was_blank is not None
               and tuple(was_past)[1:] == (0, _COUNT + 1) and was_blank[0] == "FAIL",
               f"ok={first.ok} past={tuple(was_past or ())} blank={tuple(was_blank or ())}")
@@ -4117,7 +4125,7 @@ def check_reread_fixtures() -> None:
         selection = rr.select(db)
         got = {c.filename: c.reasons for c in selection.files}
         check("re-read: selects exactly the two affected files, each with its reason",
-              got == {past.name: (rr.PAST_COUNT,), blank.name: (rr.NO_READING,)}
+              got == {past.name: (rr.PAST_ANGLE,), blank.name: (rr.NO_READING,)}
               and selection.final_test_ids == [],
               f"{got}")
         check("re-read: selecting writes nothing",
@@ -4129,7 +4137,7 @@ def check_reread_fixtures() -> None:
               and "2 files read again" in report.summary(),
               report.summary())
         now_past, now_blank = stored(past.name), stored(blank.name)
-        check("re-read: the laser 2 sweep ends at its count and the unit passes",
+        check("re-read: the laser 2 sweep ends with its angle and the unit passes",
               now_past[1] == 1 and now_past[2] == _COUNT,
               f"{tuple(now_past)}")
         check("re-read: the laser 1 file with no read voltage is now an untrimmed unit",
@@ -4143,14 +4151,24 @@ def check_reread_fixtures() -> None:
               f"{[(c.filename, c.reasons) for c in left.files]}")
         with db.session() as session:
             n = session.execute(sqlalchemy_text("SELECT COUNT(*) FROM analysis_results")).scalar()
-        check("re-read: every file was updated in place, none stored twice", n == 3, f"{n} rows")
+        check("re-read: every file was updated in place, none stored twice", n == 4, f"{n} rows")
 
-        # Put the laser 2 row back as it was stored (one point more than its count) and take its
-        # workbook away: selected again, and out of reach.
+        # James's ruling, against the first version of the fix: read the file whose sheet counts
+        # one point fewer than it holds AGAIN with today's code. Its last point is inside the
+        # angle, so it stays -- and the file was never selected.
+        again = run_folder(str(folder), db=db, config=None, incremental=False)
+        kept = stored(inside.name)
+        check("re-read: a point past the sheet's count but inside the angle is kept, and its file is never selected",
+              again.ok and kept is not None and kept[2] == _COUNT and inside.name not in got,
+              f"ok={again.ok} stored={tuple(kept or ())} selected={inside.name in got}")
+
+        # Put the laser 2 row back as it was stored (one point more, its theory past the test
+        # voltage) and take its workbook away: selected again, and out of reach.
         past.unlink()
         with db.session() as session:
             session.execute(sqlalchemy_text(
-                "UPDATE track_results SET position_data = json_insert(position_data, '$[#]', 99.0) "
+                "UPDATE track_results SET position_data = json_insert(position_data, '$[#]', 99.0), "
+                "theory_data = json_insert(theory_data, '$[#]', 10.0625) "
                 "WHERE analysis_id = (SELECT id FROM analysis_results WHERE filename = :f)"), {"f": past.name})
             session.commit()
         gone = rr.reread(db, None, rr.select(db))
@@ -4168,9 +4186,10 @@ def check_reread_on_database(db, raw) -> None:
     every file it picks carries the stored evidence its reason claims, and a file whose workbook
     cannot be reached is counted and left alone.
 
-    Falsify before trusting (2026-12-18): let PAST_COUNT select laser 1 files (drop the system
-    test) -- "is a laser 2 or 3 file" FAILs; let NO_READING select on theory alone -- "error is
-    0 - theory" FAILs; make `reread` write a verdict for an unreachable file -- the last FAILs.
+    Falsify before trusting (2026-12-18): let PAST_ANGLE select laser 1 files (drop the system
+    test) -- "is a laser 2 or 3 file" FAILs; let it select on the sheet's point count again
+    -- "its last 1-8 points have a theory above its test voltage" FAILs; let NO_READING select on
+    theory alone -- "error is 0 - theory" FAILs.
     """
     import json as _json
     from laser_trim_analyzer.core import reread as rr
@@ -4201,30 +4220,41 @@ def check_reread_on_database(db, raw) -> None:
             out += raw.execute(sql.format(marks)).fetchall()
         return out
 
-    past = [c.analysis_id for c in selection.files if rr.PAST_COUNT in c.reasons]
+    past = [c.analysis_id for c in selection.files if rr.PAST_ANGLE in c.reasons]
     wrong = [r for r in rows(past, "SELECT id, system FROM analysis_results WHERE id IN ({})")
              if str(r[1]).rsplit(".", 1)[-1] not in ("A", "C")]
-    check("re-read (database): every file picked for rows past its count is a laser 2 or 3 file",
+    check("re-read (database): every file picked for points past the angle is a laser 2 or 3 file",
           not wrong, f"{len(past):,} picked, {len(wrong)} on another laser")
-    more = rows(past, "SELECT a.id, MAX(COALESCE(NULLIF(json_array_length(t.position_data), 0), "
-                      "json_array_length(t.untrimmed_positions))), s.parameters, s.track2_parameters "
-                      "FROM analysis_results a JOIN track_results t ON t.analysis_id = a.id "
-                      "JOIN trim_setup s ON s.analysis_id = a.id WHERE a.id IN ({}) GROUP BY a.id")
-    def setup_counts(r):
-        out = []
-        for blob in (r[2], r[3]):
-            try:
-                v = (_json.loads(blob) or {}).get("num_of_lin_positions") if blob else None
-            except ValueError:
-                v = None
-            if v is not None:
-                out.append(v)
-        return out
-    unsupported = [r[0] for r in more if not any(rr.rows_past_count(r[1], v) for v in setup_counts(r))]
-    check("re-read (database): each holds 1-8 points more than its stored setup's point count",
-          len(more) == len(past) and not unsupported,
-          f"{len(more):,} of {len(past):,} have a stored setup; {len(unsupported)} do not hold more points "
-          f"than it (e.g. ids {unsupported[:5]})")
+    # The evidence, re-derived here without the app's rule: the LAST stored theory value of some
+    # track of the file is above that track's stored test voltage (beyond rounding), and no more
+    # than 8 trailing values are.
+    over = {}
+    for aid, volts, theory in rows(past, "SELECT analysis_id, test_volts, theory_data FROM track_results "
+                                         "WHERE analysis_id IN ({})"):
+        try:
+            values = _json.loads(theory or "null") or []
+        except ValueError:
+            values = []
+        n = 0
+        if volts:
+            for v in reversed(values):
+                if v is None or v <= volts * 1.00001:
+                    break
+                n += 1
+        over[aid] = max(over.get(aid, 0), n if n <= 8 else 0)
+    unsupported = [aid for aid in past if not over.get(aid)]
+    check("re-read (database): in each, a track's last 1-8 points have a theory above its test voltage",
+          past and not unsupported if past else True,
+          f"{len(past):,} picked; {len(unsupported)} hold no such point (e.g. ids {unsupported[:5]})")
+    # And the other way: nothing that holds such a point was passed over.
+    missed = raw.execute(
+        "SELECT COUNT(DISTINCT a.id) FROM track_results t JOIN analysis_results a ON a.id = t.analysis_id "
+        "WHERE a.overall_status <> 'ERROR' AND (a.system LIKE '%A' OR a.system LIKE '%C') "
+        "AND t.test_volts > 0 AND json_array_length(t.theory_data) > 0 "
+        "AND json_extract(t.theory_data, '$[' || (json_array_length(t.theory_data) - 1) || ']') "
+        "    > t.test_volts * 1.00001").fetchone()[0]
+    check("re-read (database): every laser 2/3 file whose last stored theory is above its test voltage is picked",
+          missed == len(past), f"{missed:,} such files in the database, {len(past):,} picked")
 
     blank = [c.analysis_id for c in selection.files if rr.NO_READING in c.reasons]
     bad = []

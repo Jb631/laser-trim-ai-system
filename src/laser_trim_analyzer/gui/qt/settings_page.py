@@ -724,7 +724,7 @@ class SettingsPage(QtWidgets.QWidget):
                  "what is written stays written."),
                 ("Read again what the fixes change…", self.reread_fixed,
                  "Files stored before the December 2026 grading fixes that those fixes change: laser 1 files "
-                 "with no cut and no read voltage, laser 2 and 3 files with rows past the sheet's point count, "
+                 "with no cut and no read voltage, laser 2 and 3 files with points past the unit's angle, "
                  "and failures an allowed offset passes. Read again from the plant share. Stop is safe."),
         )):
             if fn in stops:                              # a run that can be stopped: its Stop beside it
