@@ -970,6 +970,42 @@ first and reviewed; the whole test suite is the gate.
       happened to be the last digits of a long measured decimal in a test baseline. A short PO
       now matches only as a whole number; the whole history stays clean.
 
+### Read-voltage check of every stored track — James, 2026-12-18 (found, NOT yet fixed)
+
+"analyze the read voltage to determine if there are problems with the way we are parsing any
+models". Read voltage = theory + the sheet's error. All 105,126 stored curves checked (straight
+theory, read voltage climbing from ~0 to the test volts, positions in order, error against its
+band), and 795 original files (254 models) on the Mac compared cell by cell with what was stored:
+119,356 points, every one matched its row, 0 theory and 0 limit differences, every track on its
+last sweep sheet. The columns are read right; two kinds of row that are not measurements are stored
+as if they were. Lists: `qa_output/read_voltage_check.xlsx` (not in git).
+
+- [ ] **G9 · Rows past the end of the sweep are graded (laser 2 and 3) — YOUR RULING.** 7,127
+      tracks in 93 models carry 1-8 trailing rows past the sweep: past half the stated length, the
+      theory past the test volts (8492: 10.0625 V on a 10 V supply), or the read voltage falling
+      back (7065-1: the last row reads the first row's theory). 3,248 carry limits. Re-graded with
+      the app's own offset search (reproduces the stored verdict on 3,065 of them): **1,205 tracks
+      in 34 models FAIL only on those rows**, 740 counted in yield -- 8863 177 (36% fail -> 1%),
+      8074 173, 8555 59, 8506A 51, 8506B 36, 8508-A 34, 8812-2 32, 8812-1 28; 8492's 449 are
+      already suspect. Mostly 2020-2025; 39 tracks in the last 12 months (8508-A 21), 7 in the last
+      90 days. The STATION flags the same rows and its Report says LINEARITY: FAILED, so the app
+      agrees with the station; the sheet's own `#ofLinPoints` stops before them on the files
+      checked -- but 7029 says 171 and holds 341 real rows, so that cell cannot be the only rule.
+      Question: should a row past the sweep's end be ungraded (as final test's ignored cells are)?
+- [ ] **G10 · A no-cut file with a BLANK read voltage is stored as a failed trim (laser 1).**
+      2,959 files in 61 models (8340-1 613, 8340 375, 8415-1 307, 8340-3 204; 375 in 2025): no
+      `Trim N` sheet, the `Lin Error` read-voltage column blank, the sheet's error = 0 - theory (to
+      -10 V), stored FAIL. All are already `suspect`, so no yield counts them. The no-cut rule
+      (`parser._lin_error_is_template`) only knows read voltage == theory; a blank column is the
+      same file by another route and belongs on the UNTRIMMED path (the `test` sweep is stored on
+      all of them). Fix under two existing rules (a blank is never 0.0; no cut is not a trimmed
+      unit); needs those files re-read at work to take effect.
+- [ ] **G11 · Smaller, same check.** 6607 on laser 1, 2011-2016 only: the first and last rows sit
+      off the theory line and ARE graded -- about 1 in 5 of those tracks fails only on them (66 of
+      300 sampled); on 6952 / 8762 / 8712 the same rows carry no limits. 8513-2: 19 tracks of Aug
+      2015 with a stray first row. 540 error values on 8232-1 / 8770 / 8656 / 8407-1 are filled in
+      (read - theory) where the sheet's error cell is blank, on rows with no limits.
+
 ## J. Redesign and drift you can trust — James, 2026-10-02
 
 From a handoff James pasted (2026-10-02): "im just not happy with the app, there is so much going on
