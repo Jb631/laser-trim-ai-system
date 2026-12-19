@@ -1069,6 +1069,9 @@ class ExcelParser:
                 logger.warning(f"No position data in {trimmed_sheet}")
                 return None
 
+            if system_type == SystemType.A:
+                df, positions = self._end_at_the_point_count(df, positions, data_start, file_path, trimmed_sheet)
+
             # Error column may have leading NaN values (no error at those positions)
             # Use allow_nan=True to handle this, then trim to match positions length
             errors = self._get_column_data(df, columns["error"], data_start, allow_nan=True)
@@ -1223,6 +1226,9 @@ class ExcelParser:
                     untrim_start = self._find_data_start(df_untrim, columns["position"])
                     if untrim_start is not None:
                         untrimmed_positions = self._get_column_data(df_untrim, columns["position"], untrim_start)
+                        if system_type == SystemType.A:
+                            df_untrim, untrimmed_positions = self._end_at_the_point_count(
+                                df_untrim, untrimmed_positions, untrim_start, file_path, untrimmed_sheet)
                         # Try reading the error column first (without allow_nan
                         # so we get a clean list of real values only)
                         untrimmed_errors = self._get_column_data(df_untrim, columns["error"], untrim_start)
@@ -1904,6 +1910,35 @@ class ExcelParser:
                 f"SANITY: {fname} [{sheet_name}] track {track_id}: "
                 f"{n} data points (expected < 1000). Possible header row included in data."
             )
+
+    @staticmethod
+    def _end_at_the_point_count(df: pd.DataFrame, positions: List[float], data_start: int,
+                                file_path: Path, sheet: str) -> Tuple[pd.DataFrame, List[float]]:
+        """A laser 2/3 sweep sheet, cut at the sheet's own `#ofLinPoints`.
+
+        Rows the machine writes after the sweep -- off the end of the element, a theory above the
+        test voltage, a read voltage that has fallen back -- carry limits, so they were graded,
+        and units failed on a point that is not on the element (8492: 4.57 V read at a theory of
+        10.06 V). `trim_passes.rows_in_sweep` is the rule and its evidence. The rows are BLANKED
+        in the frame (a copy), not just dropped from the positions, so the error, theory and
+        limit columns read below all end with the sweep -- but only from column C on: columns A
+        and B hold the sheet's settings (length B8, test volts B13), which on a short sweep sit
+        below its last row and must survive. Returns (df, positions) unchanged when the sheet
+        makes no such claim.
+        """
+        kept = _tp.rows_in_sweep(df, len(positions))
+        if kept >= len(positions):
+            return df, positions
+        # ONE line at INFO per sheet, so a rebuild log shows how often this happened.
+        # "past the sheet's point count" is a STABLE phrase -- tests and log searches use it.
+        dropped = len(positions) - kept
+        logger.info(
+            "%s [%s]: %d row%s past the sheet's point count (%d) %s not a sweep point — dropped",
+            file_path.name, sheet, dropped, "" if dropped == 1 else "s", kept,
+            "is" if dropped == 1 else "are")
+        cut = df.astype(object)                  # a copy; object, so a blank fits any column
+        cut.iloc[data_start + kept:, 2:] = np.nan
+        return cut, positions[:kept]
 
     def _find_data_start(self, df: pd.DataFrame, position_col: int) -> Optional[int]:
         """Find the first row with numeric data."""

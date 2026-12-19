@@ -164,6 +164,50 @@ def _aligned(df: pd.DataFrame, idx: int, start_row: int, n: int, key: str) -> Li
     return (vals + [None] * n)[:n]
 
 
+# A laser 2 (DLTS) sweep sheet states how many linearity points it holds -- `#ofLinPoints`, among
+# the settings in columns A and B -- and on some files the machine writes a few MORE rows after
+# them: the wiper has run off the end of the element (a theory above the test voltage, a read
+# voltage that has fallen back). They are not sweep points. Measured on all 14,478 counted sheets
+# on the development machine (2026-12-18): 14,275 end at their count; 200 run 1, 2, 3 or 6 rows
+# past it; 3 run 54 or 170 past it -- a sheet swept at one resolution in a file saved at another,
+# where the count is simply not that sheet's. Hence the ceiling: a handful of rows past the count
+# is the end of a sweep, more than that is a different sweep and is left alone.
+MAX_ROWS_PAST_COUNT = 8
+_SETTINGS_ROWS = 40                # the settings block is the top of columns A and B
+_LIN_POINTS_LABEL = "#oflinpoints"
+
+
+def rows_in_sweep(df: pd.DataFrame, n_rows: int) -> int:
+    """How many of a sweep sheet's `n_rows` position rows are sweep points.
+
+    The sheet's own `#ofLinPoints` when the sweep runs 1..MAX_ROWS_PAST_COUNT rows past it;
+    otherwise `n_rows` unchanged -- no label (older files, and every laser 1 sheet), a count that
+    is not a whole positive number, a sweep no longer than its count, or more rows past the count
+    than the end of a sweep can explain. Never raises and never guesses: this only ever DROPS
+    rows the sheet itself says are not linearity points.
+    """
+    try:
+        if df.shape[1] < 2:
+            return n_rows
+        for r in range(min(_SETTINGS_ROWS, df.shape[0])):
+            label = df.iat[r, 0]
+            if not isinstance(label, str):
+                continue
+            if "".join(label.split()).lower() != _LIN_POINTS_LABEL:
+                continue
+            value = df.iat[r, 1]
+            if isinstance(value, str):
+                value = value.strip()
+            count = _whole_count(value)
+            if not count:
+                return n_rows
+            past = n_rows - count
+            return count if 0 < past <= MAX_ROWS_PAST_COUNT else n_rows
+    except Exception:  # noqa: BLE001 - a settings block this cannot read claims nothing
+        logger.debug("rows_in_sweep could not read the sheet's point count", exc_info=True)
+    return n_rows
+
+
 def read_pass(df: pd.DataFrame, system: SystemType, start_row: int) -> Dict[str, Any]:
     """One pass sheet as a sweep. Keys mirror the track dict the parser builds.
 
@@ -177,6 +221,16 @@ def read_pass(df: pd.DataFrame, system: SystemType, start_row: int) -> Dict[str,
     cols = SYSTEM_A_COLUMNS if system == SystemType.A else SYSTEM_B_COLUMNS
     positions = _col(df, cols["position"], start_row)
     n = len(positions)
+    if system == SystemType.A:
+        # Rows past the sheet's own point count are not sweep points (see rows_in_sweep). The
+        # frame is cut there, so every column below ends with the sweep and `_aligned`'s
+        # overflow warning -- which is for a column that outruns the positions by surprise --
+        # stays quiet about rows dropped on purpose.
+        kept = rows_in_sweep(df, n)
+        if kept < n:
+            df = df.iloc[:start_row + kept]
+            positions = positions[:kept]
+            n = kept
 
     out: Dict[str, Any] = {
         "positions": positions,
