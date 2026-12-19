@@ -4186,10 +4186,16 @@ def check_reread_on_database(db, raw) -> None:
     every file it picks carries the stored evidence its reason claims, and a file whose workbook
     cannot be reached is counted and left alone.
 
-    Falsify before trusting (2026-12-18): let PAST_ANGLE select laser 1 files (drop the system
-    test) -- "is a laser 2 or 3 file" FAILs; let it select on the sheet's point count again
-    -- "its last 1-8 points have a theory above its test voltage" FAILs; let NO_READING select on
-    theory alone -- "error is 0 - theory" FAILs.
+    Falsify before trusting (2026-12-18, each in a fresh copy against the 11 Dec database): let
+    PAST_ANGLE pick every laser 1 file too -- "is a laser 2 or 3 file", "a track's last 1-8
+    points have a theory above its test voltage" and "every ... is picked" FAIL (50,856 picked
+    for 4,513); move the rule's line below the test voltage, so a sweep that ENDS at it counts as
+    past -- the last two FAIL (57,286 picked); make `rows_past_angle` find nothing -- "every laser
+    2/3 file whose last stored theory is above its test voltage is picked" FAILs (0 picked: that
+    check re-derives the answer in SQL, so an empty selection cannot pass). Dropping only the
+    system test is NOT caught and need not be: a laser 1 sheet states no test voltage, the
+    stored one is its largest theory, and nothing can be past that. From the first version, still
+    true: let NO_READING select on theory alone -- "error is 0 - theory" FAILs.
     """
     import json as _json
     from laser_trim_analyzer.core import reread as rr
