@@ -190,6 +190,21 @@ def test_a_file_that_cannot_be_reached_is_named_and_nothing_of_it_changes(db, st
     assert [c.filename for c in rr.select(db).files] == [stored["past"].name], "still waiting for its file"
 
 
+def test_a_file_that_is_there_but_cannot_be_read_is_said_so_never_called_the_same_verdict(db, stored):
+    """Found on the share, but no longer a workbook (cut short by a copy, say). Whatever the ingest
+    stores for it, the line the user reads must not count it among the files that "read the same"."""
+    stored["past"].write_bytes(b"this is not a workbook")
+    report = rr.reread(db, None, rr.select(db))
+    assert report.ok, report.error
+    assert (report.selected, report.unreachable) == (2, 0)
+    assert report.unreadable == 1 and report.now_untrimmed == 1 and report.unchanged == 0
+    assert report.read + report.unreadable == 2
+    line = report.summary()
+    assert "1 file was found but could not be read" in line and "same verdict" not in line
+    now, = _tracks(db, stored["past"].name)
+    assert now["linearity_pass"] != 1, "a file nobody could read never becomes a pass"
+
+
 def test_nothing_selected_is_said_plainly_and_touches_nothing(db, tmp_path):
     folder = tmp_path / "laser"
     folder.mkdir()

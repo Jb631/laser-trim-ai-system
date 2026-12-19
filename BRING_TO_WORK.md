@@ -19,8 +19,9 @@ your database do not move until their files are read again**, which is step 2.
    same reading the Process page does, about an hour for the lot; **Stop is safe** — what is
    written stays written, and pressing the button again carries on with what is left.
 3. The line it ends with says what moved: how many that failed now pass, how many are now
-   recorded as not trimmed, how many read the same verdict, how many could not be reached. Files
-   that read the same verdict are expected (on 8232-1 the row past the count is the ungraded end
+   recorded as not trimmed, how many read the same verdict, how many could not be reached (off
+   the network) and how many were found but could not be read (the log names them; press the
+   button again, and if it no longer counts them, **Retry files that could not be read…**). Files that read the same verdict are expected (on 8232-1 the row past the count is the ungraded end
    stop: the verdict stays, the stored sweep loses one point).
 4. Laser pass rates move on the models above, and 8492's files stop reading as suspect. Nothing
    at final test moves except the 79.
@@ -28,6 +29,10 @@ your database do not move until their files are read again**, which is step 2.
    lies past the unit's set length (G9b), a limit row whose two limits are the same number (G14:
    7965 on laser 2 has failed every unit since 2013 on one such row), and a graded point with no
    reading (G16). None of the three is changed.
+6. **Five files I need a copy of** (G15): the four 8914 final tests of 14-20 April 2026 and the
+   7705 final test of 25 November 2026 (the "blue" one, 12:56 PM). The app reads their limits as
+   (−tolerance, 0), so every point fails; I cannot see why without the sheets. Copy them into
+   `Work Files` on the laptop (never into git) and tell me.
 
 ## ⚡ 2026-12-18 — the screen with every station (pull, then `run_new.bat`)
 

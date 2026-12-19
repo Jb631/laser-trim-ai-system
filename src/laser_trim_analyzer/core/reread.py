@@ -307,6 +307,7 @@ class RereadReport:
     read: int = 0                     # ...of which read again and stored
     unreachable: int = 0              # ...of which the workbook could not be found
     unreachable_names: List[str] = field(default_factory=list)
+    unreadable: int = 0               # ...of which found, but the ingest could not read it
     now_pass: int = 0                 # files with a track that failed and now passes
     now_untrimmed: int = 0            # files now recorded as not trimmed
     now_fail: int = 0                 # files with a track that passed and now fails
@@ -346,6 +347,10 @@ class RereadReport:
                 moved.append(n_of(self.unchanged, "reads the same verdict", "read the same verdict"))
             parts.append(n_of(self.read, "file read again", "files read again")
                          + (": " + ", ".join(moved) if moved else "") + ".")
+            if self.unreadable:
+                parts.append(n_of(self.unreadable, "file was found but could not be read",
+                                  "files were found but could not be read")
+                             + " — the log names them.")
             if self.unreachable:
                 parts.append(n_of(self.unreachable, "file could not be reached", "files could not be reached")
                              + " — run this on the work network.")
@@ -462,7 +467,16 @@ def reread(db, config, selection: Selection, *,
             finally:
                 ticker.stop()
             done_before += len(files)
-            report.read += int(result.new_files or 0)       # what the run actually read and stored
+            # What the run read and stored as a reading. A file it found but could not read comes
+            # back as an error or a skip (or not at all): that is not a reading, and it must
+            # never be counted among the files that "read the same verdict".
+            handled = int(result.new_files or 0)
+            buckets = result.buckets or {}
+            not_read = int(buckets.get("errors", 0)) + int(buckets.get("skipped", 0))
+            report.read += max(0, handled - not_read)
+            report.unreadable += not_read
+            if result.ok and not result.cancelled:
+                report.unreadable += max(0, len(files) - handled)
             if not result.ok:
                 report.error = f"{folder}: {result.error}"
                 break

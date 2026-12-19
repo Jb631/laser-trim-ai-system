@@ -1018,7 +1018,7 @@ by ANY allowed offset or angle (G12). The grading errors found are below.
       length). They are dropped: final sweep, the sweep before the cut, every laser pass. More than
       8 rows past the count is a sheet at another resolution (7029's first sheets: 341 rows under a
       saved count of 171) and is left alone; no count, no change. In the work database 3,435 files
-      in 30 models hold such rows (8762 1,641, 7281 531, 8492 486, 8555, 8824); **626 tracks FAIL
+      in 31 models hold such rows (8762 1,641, 7281 531, 8492 486, 8555, 8824); **626 tracks FAIL
       only on them**, and 8492's files read as `suspect` because of them (trimmed sigma 0.429 with
       the row, 0.0072 without). *What I told you first was half wrong:* about half of the "1,205
       tracks failing only on rows past the sweep" are not these -- see G9b.
@@ -1032,7 +1032,8 @@ by ANY allowed offset or angle (G12). The grading errors found are below.
       `Trim N` sheet, the `Lin Error` read-voltage column blank, the sheet's error = 0 - theory (to
       -10 V): stored as a failed trim. 2,956 files in 61 models (8340-1 613, 8340 375, 8415-1 307,
       8340-3 204), all already `suspect`, so no yield counted them. They take the UNTRIMMED path
-      now and keep their `test` sweep.
+      now and keep their `test` sweep. (The first list had 2,959: three of them -- two files with
+      no model number and one 8570 -- have a cut and are a different thing; suspect, not changed.)
 - [x] **G12 · The best offset and angle the rules allow is always found (`eae8d64`).** On models
       with an angle tolerance the search (a grid, then a simplex over a step function) could stop
       on a failing pair when a passing one existed: 98 laser tracks (8877 26, 8871 22, 8340 11,
@@ -1047,7 +1048,8 @@ by ANY allowed offset or angle (G12). The grading errors found are below.
       and the final tests to the re-grade. The point count was never stored, but the trim setup
       was: the whole part of its "# of Lin Positions" equals the sheet's `#ofLinPoints` on 4,780 of
       4,780 local sheets. Stop is safe and a second run finds only what is left. Its line says
-      what moved (failed → pass, now untrimmed, same verdict, could not be reached). Sweep:
+      what moved (failed → pass, now untrimmed, same verdict; found but could not be read; could
+      not be reached). Sweep:
       `--only reread` (fixtures, each check made to fail first) and `reread-db` (the copy).
       **Your move at work: Settings ▸ Database ▸ Read again what the fixes change… (BRING_TO_WORK).**
       Run end to end on a copy of the 11 Dec database with the 362 selected files that have a copy
@@ -1060,13 +1062,24 @@ by ANY allowed offset or angle (G12). The grading errors found are below.
       2013 are stored FAIL, each with one row at -117.9° whose limits are both 0; 960 pass without
       it** (the station's own pass/fail column flags it too). Also 6925 and 6952 (first 6 rows
       0/0), 6871, 7102, 8513-2. Final test: 7478 851 tracks (row 65, the centre, 0/0; 494 stored
-      FAIL), 7539-2 38 (row 90, 0.01/0.01, Jan 2025), 7478-T, 7478-L, 6871, 7534, 8084; 284 would
-      pass without them. Question: should a row whose two limits are equal be left ungraded?
-- [ ] **G15 · Final-test limit columns read wrong on eight models (to investigate).** 8275 (67
-      tracks), 8879 47, 8740 36, 8699 35 (upper = lower = 0.1 on every row; the station says PASS),
-      8914 4 (Apr 2026), 7063 3, 7705 1 (Nov 2026), 8706 1: every row of the limits is un-meetable
-      as stored, so every one is stored FAIL. A parsing problem on those sheet layouts, not a
-      ruling.
+      FAIL), 7539-2 38 (row 90, 0.01/0.01, Jan 2025), 7478-T 28, 6871 18, 7478-L, 7534, 8084 --
+      940 tracks in 7 models, 232 would pass without them. Question: should a row whose two limits are equal be left ungraded?
+- [ ] **G15 · Final-test limit columns read wrong on eight models — 180 files, every one stored
+      FAIL.** Looked at the stored limits file by file (2026-12-18); they are four different things:
+      - **Hand-made summary workbooks, not station files** — 8275 (58 files `8275_Final-sn…xlsx`),
+        8879 (42 `8879-sn…_Final.xlsx`), 7063 (3): one sheet with `hi tol` / `lo tol`, then the
+        cups side by side (Cup A, Cup B, Cup C) and the tracking columns. The final-test reader
+        takes two of the cups' error columns for the limits. They carry no date, so no 30-day,
+        90-day or 12-month figure counts them — only "All" does. **Yours: should these be read at
+        all?** (the same units' station files are read too.)
+      - **Recent station files, limits read as (−tolerance, 0)** — 8914 ×4 (14-20 Apr 2026) and
+        7705 ×1 (25 Nov 2026): the upper limit holds the lower one and the lower holds 0, so
+        every point fails. These ARE in this year's figures (5 tests). No copy on the Mac —
+        **I need one of each from work** (BRING_TO_WORK).
+      - **Older station files with the two limit columns the other way round** — 8740 ×36
+        (Feb-Apr 2017; lower before upper) and 8699 ×35 (Jun-Sep 2016; both limits +0.1, the
+        station's own count of failed points is 0).
+      - 8706 ×1 (17 Jun 2025): a "log plot" file, not a linearity sheet.
 - [ ] **G16 · A graded point with no reading fails the track — YOUR RULING.** Laser: 1,434 tracks
       in 15 models fail only for that (8084-2 797, 7458 283, 8531-1 187; none in the last 12
       months). Final test: 421 (7965 356, 8585 39, 8586 20). CLAUDE.md says a blank is ungraded,
