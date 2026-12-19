@@ -184,8 +184,14 @@ def _make_workbook(path, *, lin_error, trim_sheets=(), test_noise=0.03,
     `lin_error` is one of:
       "template"  -- measured column IS the theory column (the no-cut template)
       "real"      -- measured = theory + a small sinusoid (a genuine final sweep)
-      "blank"     -- measured column empty, error column populated (the shape of
-                     the real 6126 "Touch-up_Lin Out" file in the sample corpus)
+      "blank"     -- measured column empty, error column a small sinusoid. NOT a shape any
+                     real file has been found with: the 6126 "Touch-up_Lin Out" sample file
+                     this was written after has error = 0 - theory on all 281 rows (checked
+                     2026-12-18), which is "no_reading" below. Kept as the guard that an
+                     empty measured column ALONE never reroutes a file.
+      "no_reading" / "no_reading_part_graded"
+                  -- measured column empty and error = 0 - theory: the blank template with
+                     no read voltage
       None        -- no `Lin Error` sheet at all
 
     `test_error` picks the shape of the `test` sheet's own error column --
@@ -230,6 +236,21 @@ def _make_workbook(path, *, lin_error, trim_sheets=(), test_noise=0.03,
                 ws.cell(row=row, column=_POSITION + 1, value=_position(i))
                 ws.cell(row=row, column=_UPPER + 1, value=_SPEC)
                 ws.cell(row=row, column=_LOWER + 1, value=-_SPEC)
+        elif lin_error in ("no_reading", "no_reading_part_graded"):
+            # The OTHER blank template (2,959 files in the work database, 2026-12-18): the
+            # read-voltage column is empty, and the sheet's own formula writes error = 0 - theory
+            # on every row it grades. "part_graded" is the 8232-1 shape: the first rows carry
+            # neither limits nor an error.
+            ungraded = 6 if lin_error == "no_reading_part_graded" else 0
+            for i in range(_N_POINTS):
+                row = i + 1
+                ws.cell(row=row, column=_INDEX + 1, value=i)
+                ws.cell(row=row, column=_THEORY + 1, value=_theory(i))
+                ws.cell(row=row, column=_POSITION + 1, value=_position(i))
+                if i >= ungraded:
+                    ws.cell(row=row, column=_ERROR + 1, value=0.0 - _theory(i))
+                    ws.cell(row=row, column=_UPPER + 1, value=_SPEC)
+                    ws.cell(row=row, column=_LOWER + 1, value=-_SPEC)
         else:  # pragma: no cover - test author error
             raise AssertionError(f"unknown lin_error kind {lin_error!r}")
 
@@ -559,6 +580,73 @@ def test_double_resolution_no_cut_file_stores_the_corrected_pre_trim_error(tmp_p
 
 
 # --------------------------------------------------------------------------
+# (c2) the other blank template: a `Lin Error` with NO read voltage at all
+# --------------------------------------------------------------------------
+# Found 2026-12-18 by reading the read voltage (theory + error) of every stored track: 2,959
+# laser 1 files in 61 models have no `Trim N` sheet, a `test` sweep, and a `Lin Error` whose
+# read-voltage column is EMPTY -- the sheet's formula then writes error = 0 - theory (down to
+# -10 V) and the unit was stored as a failed trim. All 291 such files on the development
+# machine have this exact shape; none has a single read-voltage cell.
+
+@pytest.mark.parametrize("kind", ["no_reading", "no_reading_part_graded"])
+def test_lin_error_with_no_read_voltage_is_untrimmed_only(tmp_path, kind):
+    path = _make_workbook(_name(tmp_path), lin_error=kind)
+    track = _parse_one_track(path)
+
+    assert track["trim_pass_count"] == 0, (
+        "no cut was made and nothing was read back, so no trim pass happened "
+        f"(got {track['trim_pass_count']})")
+    assert track.get("is_untrimmed_only") is True
+
+
+def test_lin_error_with_no_read_voltage_reports_no_trimmed_error_array(tmp_path):
+    """Its 'errors' are 0 - theory: a blank reading stored as a number, up to 10 V wrong."""
+    path = _make_workbook(_name(tmp_path), lin_error="no_reading")
+    track = _parse_one_track(path)
+
+    assert not track.get("errors"), (
+        "a blank reading must never be reported as a trimmed result "
+        f"(got {len(track.get('errors') or [])} points)")
+    assert not track.get("positions")
+
+
+def test_lin_error_with_no_read_voltage_keeps_the_real_test_sweep(tmp_path):
+    path = _make_workbook(_name(tmp_path), lin_error="no_reading")
+    track = _parse_one_track(path)
+
+    untrimmed = track.get("untrimmed_errors") or []
+    assert len(untrimmed) == _N_POINTS
+    assert any(abs(e) > 1e-6 for e in untrimmed), "the real noisy sweep, not a column of zeros"
+    assert max(abs(e) for e in untrimmed) < 1.0, "and not the 0 - theory column either"
+
+
+def test_lin_error_with_no_read_voltage_carries_no_trim_pass(tmp_path):
+    path = _make_workbook(_name(tmp_path), lin_error="no_reading")
+    track = _parse_one_track(path)
+
+    assert _passes(track) == [], f"a file with no cut has no pass (got {_passes(track)})"
+
+
+def test_lin_error_with_no_read_voltage_is_logged_once_at_info(tmp_path, caplog):
+    path = _make_workbook(_name(tmp_path), lin_error="no_reading")
+    with caplog.at_level(logging.INFO, logger="laser_trim_analyzer.core.parser"):
+        _parse_one_track(path)
+
+    hits = [r for r in caplog.records if "blank template" in r.message and path.name in r.message]
+    assert len(hits) == 1 and hits[0].levelno == logging.INFO
+    assert "no read voltage" in hits[0].message, "say WHICH blank template it was"
+
+
+def test_no_read_voltage_with_a_trim_sheet_is_never_rerouted(tmp_path):
+    """Both halves are required here too: a `Trim N` sheet is evidence of a cut."""
+    path = _make_workbook(_name(tmp_path), lin_error="no_reading", trim_sheets=(1,))
+    track = _parse_one_track(path)
+
+    assert track["trim_pass_count"] == 1
+    assert not track.get("is_untrimmed_only")
+
+
+# --------------------------------------------------------------------------
 # (d) the helper on its own
 # --------------------------------------------------------------------------
 
@@ -695,3 +783,71 @@ def test_a_no_cut_file_still_keeps_the_recovered_sweep_over_its_column_of_zeros(
     track = _parse_one_track(path)
     real = [e for e in track["untrimmed_errors"] if isinstance(e, float) and e == e and e != 0.0]
     assert len(track["untrimmed_errors"]) == _N_POINTS and len(real) > _N_POINTS // 2
+
+
+
+# --------------------------------------------------------------------------
+# (e) the no-read-voltage helper on its own
+# --------------------------------------------------------------------------
+
+def _frame_b(measured, theory, error):
+    """System B-shaped: col 0 measured, 1 index, 2 theory, 3 error."""
+    import pandas as pd
+    return pd.DataFrame({0: measured, 1: list(range(len(theory))), 2: theory, 3: error})
+
+
+def _no_reading(frame):
+    from laser_trim_analyzer.core.parser import ExcelParser
+    return ExcelParser._lin_error_has_no_read_voltage(frame)
+
+
+def test_no_reading_helper_says_true_for_an_empty_column_and_minus_theory():
+    theory = [_theory(i) for i in range(_N_POINTS)]
+    assert _no_reading(_frame_b([None] * _N_POINTS, theory, [0.0 - t for t in theory])) is True
+
+
+def test_no_reading_helper_allows_rows_the_sheet_does_not_grade():
+    theory = [_theory(i) for i in range(_N_POINTS)]
+    error = [None] * 6 + [0.0 - t for t in theory[6:]]
+    assert _no_reading(_frame_b([None] * _N_POINTS, theory, error)) is True
+
+
+def test_no_reading_helper_says_false_when_one_voltage_was_read():
+    """One read-voltage cell is a measurement: make no claim."""
+    theory = [_theory(i) for i in range(_N_POINTS)]
+    measured = [None] * _N_POINTS
+    measured[20] = theory[20] + 0.004
+    assert _no_reading(_frame_b(measured, theory, [0.0 - t for t in theory])) is False
+
+
+def test_no_reading_helper_says_false_when_the_error_column_is_real():
+    """An empty measured column alone is not enough -- the errors must be 0 - theory."""
+    theory = [_theory(i) for i in range(_N_POINTS)]
+    error = [_noise(i, 0.01) for i in range(_N_POINTS)]
+    assert _no_reading(_frame_b([None] * _N_POINTS, theory, error)) is False
+
+
+def test_no_reading_helper_says_false_if_a_single_error_is_not_minus_theory():
+    theory = [_theory(i) for i in range(_N_POINTS)]
+    error = [0.0 - t for t in theory]
+    error[40] += 0.003
+    assert _no_reading(_frame_b([None] * _N_POINTS, theory, error)) is False
+
+
+def test_no_reading_helper_needs_at_least_ten_rows():
+    theory = [_theory(i) for i in range(1, 8)]
+    assert _no_reading(_frame_b([None] * 7, theory, [0.0 - t for t in theory])) is False
+
+
+def test_no_reading_helper_says_false_for_a_real_sweep_and_for_the_other_template():
+    theory = [_theory(i) for i in range(_N_POINTS)]
+    measured = [t + _noise(i, 0.01) for i, t in enumerate(theory)]
+    assert _no_reading(_frame_b(measured, theory, [m - t for m, t in zip(measured, theory)])) is False
+    assert _no_reading(_frame_b(list(theory), theory, [0.0] * _N_POINTS)) is False
+
+
+def test_no_reading_helper_says_false_for_a_frame_without_those_columns():
+    import pandas as pd
+    assert _no_reading(pd.DataFrame({0: [None] * 20})) is False
+    assert _no_reading(pd.DataFrame()) is False
+

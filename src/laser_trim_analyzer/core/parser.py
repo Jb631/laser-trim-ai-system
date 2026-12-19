@@ -832,6 +832,41 @@ class ExcelParser:
         return bool(np.allclose(
             measured[both_present], theory[both_present], rtol=0, atol=1e-9))
 
+    @staticmethod
+    def _lin_error_has_no_read_voltage(df: pd.DataFrame) -> bool:
+        """True when a "Lin Error" sheet is the blank template with NO read voltage.
+
+        The other shape a no-cut file takes on laser 1 (LTS, System B): the read-voltage column
+        is EMPTY, and the sheet's own formula writes error = 0 - theory on every row it grades --
+        errors of up to the whole test voltage. Found 2026-12-18 by reading the read voltage
+        (theory + error) of every stored track: 2,959 files in 61 models had been stored as
+        failed trims that way (all 291 on the development machine have exactly this shape, and
+        the 6126 "Touch-up_Lin Out" sample file `_lin_error_is_template`'s tests took for a real
+        error column is one of them).
+
+        As conservative as its sibling: ONE read-voltage cell anywhere, one error that is not
+        0 - theory, fewer than ten such rows, or a layout without these columns returns False,
+        and the caller keeps its existing behaviour. Rows with no error at all (the sheet leaves
+        ungraded rows blank on 8232-1) say nothing either way.
+        """
+        measured_col = SYSTEM_B_COLUMNS["measured_volts"]
+        theory_col = SYSTEM_B_COLUMNS["theory_volts"]
+        error_col = SYSTEM_B_COLUMNS["error"]
+        try:
+            measured = pd.to_numeric(df.iloc[:, measured_col], errors="coerce")
+            theory = pd.to_numeric(df.iloc[:, theory_col], errors="coerce")
+            error = pd.to_numeric(df.iloc[:, error_col], errors="coerce")
+        except (IndexError, ValueError, TypeError):
+            return False  # not the System B layout — make no claim
+
+        if bool(np.isfinite(measured).any()):
+            return False  # a voltage was read: this is a measurement of something
+        both_present = np.isfinite(theory) & np.isfinite(error)
+        if int(both_present.sum()) < 10:
+            return False
+        return bool(np.allclose(
+            error[both_present] + theory[both_present], 0.0, rtol=0, atol=1e-9))
+
     def _extract_system_b_tracks(
         self, xl: pd.ExcelFile, file_path: Path,
         increment_frame: Tuple[Optional[int], Optional[int]] = (None, None),
@@ -889,7 +924,8 @@ class ExcelParser:
         #
         # Deliberately NARROW — all three conditions are required:
         #   * no "Trim N" sheet, so no cut is evidenced anywhere in the file;
-        #   * "Lin Error" measured == theory (see _lin_error_is_template);
+        #   * "Lin Error" measured == theory (see _lin_error_is_template), or no read
+        #     voltage at all with error == 0 - theory (_lin_error_has_no_read_voltage);
         #   * a "test" sweep to fall back on, so rerouting preserves the real
         #     measurement instead of dropping the track entirely. For a
         #     template file with NO "test" sheet the old (wrong) answer is kept
@@ -911,15 +947,20 @@ class ExcelParser:
                 lin_error_df = None
             if lin_error_df is not None:
                 is_template = self._lin_error_is_template(lin_error_df)
+                # The same file by another route: nothing in the read-voltage column at all.
+                # (Stored as a FAILED trim with errors of up to -10 V until 2026-12-18.)
+                no_read_voltage = (not is_template
+                                   and self._lin_error_has_no_read_voltage(lin_error_df))
                 del lin_error_df
-                if is_template:
+                if is_template or no_read_voltage:
                     # ONE line, at INFO, so a rebuild log shows how often this
                     # happened. "blank template" is a STABLE phrase — log
                     # searches and tests/test_no_cut_template.py look for it.
                     logger.info(
-                        "%s: Lin Error is the blank template — no cut was "
+                        "%s: Lin Error is the blank template%s — no cut was "
                         "made; recording the test sweep only",
-                        file_path.name)
+                        file_path.name,
+                        " (no read voltage)" if no_read_voltage else "")
                     # Remembered, not just dropped: _read_trim_passes builds
                     # its own list from the workbook's sheet names and
                     # trim_passes.pass_sheets appends "Lin Error" as a pass for
